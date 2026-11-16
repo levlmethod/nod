@@ -19,6 +19,53 @@ import { writeRefusal } from '../src/server/agents/thresholds.ts';
 import { wallCard } from '../src/server/agents/clients.ts';
 import { scanBoard, type CardSnapshot } from '../src/server/agents/pm-scan.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
+import { createTeamMemory } from '../src/server/agents/team-memory.ts';
+import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/object-storage.ts';
+
+test('team memory isolates clients and supports sourced review, correction and forgetting', async () => {
+  const objects = new Map<string, { bytes: Uint8Array; version: string }>();
+  const store: PrivateObjectStore = {
+    async read(key) {
+      return objects.get(key);
+    },
+    async write(key, bytes, { expectedVersion }) {
+      if ((objects.get(key)?.version ?? null) !== expectedVersion) throw new ObjectStoreConflict();
+      const version = randomUUID();
+      objects.set(key, { bytes, version });
+      return version;
+    },
+    async remove(key) {
+      objects.delete(key);
+    },
+  };
+  const memory = createTeamMemory(store);
+  const a = await memory.saveClient('client-a', 'Prefers concise reports', 'task:a');
+  await memory.saveClient('client-b', 'Uses weekly reports', 'task:b');
+  assert.deepEqual(
+    (await memory.forClient('client-a')).notes.map((note) => note.text),
+    ['Prefers concise reports'],
+  );
+  assert.equal((await memory.forClient('client-a')).notes[0]?.source, 'task:a');
+  const pref = await memory.savePreference('Use plain English');
+  const proposal = await memory.proposeSkill('Draft weekly report', 'task:a', 'client-a');
+  assert.equal((await memory.forClient('client-b')).skills.length, 0);
+  assert.deepEqual(
+    (await memory.forClient('client-b')).preferences.map((row) => row.text),
+    ['Use plain English'],
+  );
+  await memory.approveSkill(proposal.id, 'Prepare a weekly report');
+  assert.deepEqual(
+    (await memory.forClient('client-b')).skills.map((row) => row.text),
+    ['Prepare a weekly report'],
+  );
+  await memory.edit('client-a', a.id, 'Prefers short reports');
+  assert.equal((await memory.forClient('client-a')).notes[0]?.text, 'Prefers short reports');
+  await memory.forget('client-a', a.id);
+  assert.equal((await memory.forClient('client-a')).notes.length, 0);
+  await memory.forget('shared', pref.id);
+  assert.equal((await memory.forClient('client-b')).preferences.length, 0);
+  assert.throws(() => memory.saveClient('../client-b', 'Invalid', 'task:a'));
+});
 
 const namespaces = (servers: NonNullable<RuntimeContext['mcpServers']>) =>
   mcpNamespaces(servers).map(({ namespace }) => namespace);
