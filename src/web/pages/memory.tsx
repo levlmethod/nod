@@ -60,6 +60,7 @@ import {
 } from '../lib/date-format';
 import { cn } from '../lib/utils';
 import { isPrimaryModifier } from '../lib/navigation';
+import { TeamMemory } from './team-memory';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
 type Selection = { note: string } | { archived: string } | { skill: string } | null;
@@ -1523,6 +1524,7 @@ export function Memory({
 
   return (
     <div className="memory-panel" ref={panelRef} data-analytics-private>
+      <TeamMemory />
       {view && (
         <div className="memory-settings">
           <label className="memory-setting">

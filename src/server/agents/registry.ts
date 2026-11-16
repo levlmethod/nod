@@ -251,7 +251,7 @@ type WallContext = BindingContext &
   Partial<
     Pick<
       RuntimeContext,
-      'connectedApps' | 'mcpServers' | 'tasks' | 'relatedConversation' | 'learnedSkills'
+      'connectedApps' | 'mcpServers' | 'tasks' | 'relatedConversation' | 'learnedSkills' | 'prompt'
     >
   > & {
     history?: RuntimeContext['history'];
@@ -348,11 +348,35 @@ export function createAgentBinding(options: {
             : {}),
         },
       );
-      if (!card.client || !registry.clients.has(card.client) || !options.teamMemory) return walled;
+      if (!config || !card.client || !registry.clients.has(card.client) || !options.teamMemory)
+        return walled;
       const remembered = await options.teamMemory(card.client);
+      const selected: { preferences: string[]; skills: string[]; notes: string[] } = {
+        preferences: [],
+        skills: [],
+        notes: [],
+      };
+      const budget = { preferences: 5000, skills: 5000, notes: 8000 };
+      const terms = [
+        ...new Set((context.prompt ?? '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []),
+      ].slice(0, 64);
+      for (const kind of ['preferences', 'skills', 'notes'] as const) {
+        const ranked = remembered[kind]
+          .slice()
+          .reverse()
+          .sort((a, b) => {
+            const score = (text: string) =>
+              terms.filter((term) => text.toLowerCase().includes(term)).length;
+            return score(b.text) - score(a.text);
+          });
+        for (const item of ranked) {
+          selected[kind].push(item.text);
+          if (JSON.stringify(selected[kind]).length > budget[kind]) selected[kind].pop();
+        }
+      }
       return {
         ...walled,
-        memory: untrustedBlock('client memory', JSON.stringify(remembered).slice(0, 16000)),
+        memory: untrustedBlock('client memory', JSON.stringify(selected)),
       };
     },
     participant: async (name: string): Promise<BrainstormParticipant | undefined> => {

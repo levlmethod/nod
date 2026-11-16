@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { PoolClient } from 'pg';
 import { ObjectStoreConflict, type PrivateObjectStore } from '../../ports/object-storage.ts';
+import { maxBytes as personalMaxBytes, parse, render, unsafe } from '../memory-tree.ts';
 
 const key = 'memory/team-memory.json';
 const maxBytes = 1024 * 1024;
-const text = z.string().trim().min(1).max(4000);
+const text = z
+  .string()
+  .trim()
+  .min(1)
+  .max(4000)
+  .refine((value) => !unsafe(value), {
+    message: 'Memory cannot contain a password, access key, or card number.',
+  });
 const client = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]*$/)
@@ -19,6 +28,39 @@ const entry = z.object({
 });
 type Entry = z.infer<typeof entry>;
 const document = z.object({ entries: z.array(entry) }).strict();
+
+export async function lockTeamMemorySettings(client: PoolClient, ownerId: string) {
+  await client.query(
+    `INSERT INTO private_objects(owner_id,object_key,version,bytes) VALUES($1,'memory/MEMORY.md',$2,$3)
+     ON CONFLICT(owner_id,object_key) DO NOTHING`,
+    [ownerId, randomUUID(), render(parse())],
+  );
+  const result = await client.query(
+    `SELECT CASE WHEN octet_length(bytes)<=$2 THEN bytes ELSE NULL END AS bytes
+     FROM private_objects WHERE owner_id=$1 AND object_key='memory/MEMORY.md' FOR UPDATE`,
+    [ownerId, personalMaxBytes],
+  );
+  if (!Buffer.isBuffer(result.rows[0]?.bytes))
+    throw new Error('Memory settings are unavailable; try again.');
+  const settings = parse(result.rows[0].bytes);
+  return { enabled: settings.enabled, sensitive: settings.sensitive };
+}
+
+export async function saveTeamMemory<T>(input: {
+  text: string;
+  saving: boolean;
+  sensitive: boolean;
+  classify(): Promise<unknown>;
+  write(): Promise<T>;
+}): Promise<T> {
+  text.parse(input.text);
+  if (!input.saving) throw new Error('Saving new notes is turned off.');
+  if (!z.object({ safe: z.literal(true) }).safeParse(await input.classify()).success)
+    throw new Error(
+      'This memory may contain a secret or disallowed sensitive detail; it was not saved.',
+    );
+  return input.write();
+}
 
 export function createTeamMemory(store: PrivateObjectStore) {
   async function load() {

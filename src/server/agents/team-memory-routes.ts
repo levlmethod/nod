@@ -9,8 +9,15 @@ const scoped = z.object({ scope: z.string().regex(/^[a-z0-9][a-z0-9-]*$/), id: z
 export function registerTeamMemoryRoutes(
   app: FastifyInstance,
   memory: ReturnType<typeof createTeamMemory>,
+  source: (id: string) => Promise<string | undefined>,
 ) {
   app.get('/api/team-memory', async () => ({ entries: await memory.review() }));
+  app.get('/api/team-memory/sources/:id', async (request, reply) => {
+    const found = await source(id.parse(request.params).id);
+    if (found === undefined)
+      return reply.code(404).send({ error: 'The source turn is no longer available.' });
+    return { text: found };
+  });
   app.post('/api/team-memory/preferences', (request) =>
     memory.savePreference(value.parse(request.body).text),
   );

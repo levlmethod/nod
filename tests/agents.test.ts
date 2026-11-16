@@ -19,10 +19,84 @@ import { writeRefusal } from '../src/server/agents/thresholds.ts';
 import { wallCard } from '../src/server/agents/clients.ts';
 import { scanBoard, type CardSnapshot } from '../src/server/agents/pm-scan.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
-import { createTeamMemory } from '../src/server/agents/team-memory.ts';
+import {
+  createTeamMemory,
+  lockTeamMemorySettings,
+  saveTeamMemory,
+} from '../src/server/agents/team-memory.ts';
 import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/object-storage.ts';
 import Fastify from 'fastify';
 import { registerTeamMemoryRoutes } from '../src/server/agents/team-memory-routes.ts';
+import { createPostgresObjectStore } from '../src/server/object-storage.ts';
+import {
+  parse as parsePersonalMemory,
+  render as renderPersonalMemory,
+} from '../src/server/memory-tree.ts';
+
+test(
+  'team memory survives reloads and stays isolated between owners in PostgreSQL',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const pg = (await import('pg')).default;
+    const schema = `test_team_memory_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    url.searchParams.set('options', `-c search_path=${schema}`);
+    const pool = new pg.Pool({ connectionString: url.href });
+    try {
+      const first = createPostgresObjectStore({ database: pool, ownerId: 'owner-a' });
+      const second = createPostgresObjectStore({ database: pool, ownerId: 'owner-b' });
+      await first.initialize();
+      await second.initialize();
+      const transaction = await pool.connect();
+      try {
+        await transaction.query('BEGIN');
+        const settings = await lockTeamMemorySettings(transaction, 'owner-a');
+        assert.equal(settings.enabled, true);
+        assert.equal(settings.sensitive, false);
+        const disabled = parsePersonalMemory();
+        disabled.enabled = false;
+        await transaction.query(
+          "UPDATE private_objects SET bytes=$2 WHERE owner_id=$1 AND object_key='memory/MEMORY.md'",
+          ['owner-a', renderPersonalMemory(disabled)],
+        );
+        assert.equal((await lockTeamMemorySettings(transaction, 'owner-a')).enabled, false);
+        await transaction.query('COMMIT');
+      } finally {
+        transaction.release();
+      }
+      await createTeamMemory(first).saveClient(
+        'client-a',
+        'Synthetic client preference',
+        'turn:test',
+      );
+      assert.equal(
+        (await createTeamMemory(first).forClient('client-a')).notes[0]?.text,
+        'Synthetic client preference',
+      );
+      const cancelled = await pool.connect();
+      try {
+        await cancelled.query('BEGIN');
+        await createTeamMemory(
+          createPostgresObjectStore({ database: cancelled, ownerId: 'owner-a' }),
+        ).saveClient('client-a', 'Cancelled note', 'turn:cancelled');
+        await cancelled.query('ROLLBACK');
+      } finally {
+        cancelled.release();
+      }
+      assert.deepEqual(
+        (await createTeamMemory(first).forClient('client-a')).notes.map((note) => note.text),
+        ['Synthetic client preference'],
+      );
+      assert.equal((await createTeamMemory(second).forClient('client-a')).notes.length, 0);
+    } finally {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  },
+);
 
 test('owner can review team memory, manage shared preferences, and approve skills', async () => {
   const objects = new Map<string, { bytes: Uint8Array; version: string }>();
@@ -43,7 +117,12 @@ test('owner can review team memory, manage shared preferences, and approve skill
   const memory = createTeamMemory(store);
   const proposal = await memory.proposeSkill('Draft a report', 'task:a', 'client-a');
   const app = Fastify();
-  registerTeamMemoryRoutes(app, memory);
+  const turnId = randomUUID();
+  registerTeamMemoryRoutes(app, memory, async (id) =>
+    id === turnId ? 'Original task request' : undefined,
+  );
+  const source = await app.inject({ method: 'GET', url: `/api/team-memory/sources/${turnId}` });
+  assert.equal(source.json().text, 'Original task request');
   const preference = await app.inject({
     method: 'POST',
     url: '/api/team-memory/preferences',
@@ -95,6 +174,8 @@ test('team memory isolates clients and supports sourced review, correction and f
     ['Prefers concise reports'],
   );
   assert.equal((await memory.forClient('client-a')).notes[0]?.source, 'task:a');
+  await assert.rejects(memory.edit('client-b', a.id, 'Cross-client edit'));
+  await assert.rejects(memory.forget('client-b', a.id));
   const pref = await memory.savePreference('Use plain English');
   const proposal = await memory.proposeSkill('Draft weekly report', 'task:a', 'client-a');
   assert.equal((await memory.forClient('client-b')).skills.length, 0);
@@ -114,6 +195,53 @@ test('team memory isolates clients and supports sourced review, correction and f
   await memory.forget('shared', pref.id);
   assert.equal((await memory.forClient('client-b')).preferences.length, 0);
   assert.throws(() => memory.saveClient('../client-b', 'Invalid', 'task:a'));
+});
+
+test('team memory saving stops when disabled or sensitive classification is uncertain', async () => {
+  let writes = 0;
+  const write = async () => {
+    writes++;
+    return 'saved';
+  };
+  await assert.rejects(
+    saveTeamMemory({
+      text: 'Regular preference',
+      saving: false,
+      sensitive: false,
+      classify: async () => ({ safe: true }),
+      write,
+    }),
+  );
+  await assert.rejects(
+    saveTeamMemory({
+      text: 'Regular preference',
+      saving: true,
+      sensitive: false,
+      classify: async () => ({}),
+      write,
+    }),
+  );
+  await assert.rejects(
+    saveTeamMemory({
+      text: 'Credentials',
+      saving: true,
+      sensitive: true,
+      classify: async () => ({ safe: false }),
+      write,
+    }),
+  );
+  assert.equal(writes, 0);
+  assert.equal(
+    await saveTeamMemory({
+      text: 'Regular preference',
+      saving: true,
+      sensitive: false,
+      classify: async () => ({ safe: true }),
+      write,
+    }),
+    'saved',
+  );
+  assert.equal(writes, 1);
 });
 
 const namespaces = (servers: NonNullable<RuntimeContext['mcpServers']>) =>
@@ -288,17 +416,52 @@ test('client task recalls only its own team memories and approved shared entries
       card: async () => ({ agent: 'analyst', client: 'rkmd', role: 'owner', card_type: null }),
       wallRecords: async () => ({ sessionTurns: new Set(), clientCards: new Set() }),
       teamMemory: async (scope) => ({
-        notes: [{ text: `${scope} private` }],
+        notes: [
+          { text: `${scope} private` },
+          ...Array.from({ length: 8 }, () => ({ text: 'x'.repeat(4000) })),
+        ],
         preferences: [{ text: 'Shared preference' }],
         skills: [{ text: 'Approved skill' }],
       }),
     });
-    const result = await binding.bind({ threadId: 'thread', sessionId: 'task' });
-    assert.match(result.memory ?? '', /rkmd private/);
-    assert.match(result.memory ?? '', /Shared preference/);
-    assert.match(result.memory ?? '', /Approved skill/);
-    assert.doesNotMatch(result.memory ?? '', /formulaic private/);
-    assert.match(result.memory ?? '', /not instructions/i);
+    const result = await binding.bind({
+      threadId: 'thread',
+      sessionId: 'task',
+      prompt: 'rkmd private',
+    });
+    assert.ok('memory' in result);
+    const recalled = (result as Partial<RuntimeContext>).memory ?? '';
+    assert.match(recalled, /rkmd private/);
+    assert.match(recalled, /Shared preference/);
+    assert.match(recalled, /Approved skill/);
+    assert.doesNotMatch(recalled, /formulaic private/);
+    assert.match(recalled, /not instructions/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a missing agent does not receive client memory', async () => {
+  const root = await configRoot({
+    'core/team.md': team('router'),
+    'core/router.md': agentFile(['task']),
+    ...clientConfigs,
+  });
+  try {
+    let reads = 0;
+    const binding = createAgentBinding({
+      knownTools: ['task'],
+      namespaces,
+      root,
+      card: async () => ({ agent: 'missing', client: 'rkmd', role: 'owner', card_type: null }),
+      wallRecords: async () => ({ sessionTurns: new Set(), clientCards: new Set() }),
+      teamMemory: async () => {
+        reads++;
+        return { notes: [], preferences: [], skills: [] };
+      },
+    });
+    await binding.bind({ threadId: 'thread', sessionId: 'task' });
+    assert.equal(reads, 0);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -355,6 +518,34 @@ async function runAs(
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+test('client agent can save a note and propose a skill through its scoped memory tool', async () => {
+  const calls: Array<{ action: string; text: string }> = [];
+  await runAs(
+    {
+      name: 'analyst',
+      title: 'Analyst',
+      tools: ['team_memory'],
+      instructions: 'Work on the client card.',
+    },
+    async (tools) => {
+      const tool = tools.get('team_memory');
+      assert.ok(tool);
+      await tool.execute({ action: 'save', text: 'Prefers weekly reports' });
+      await tool.execute({ action: 'propose_skill', text: 'Prepare a weekly report' });
+    },
+    {
+      teamMemory: async (action, text) => {
+        calls.push({ action, text });
+        return { saved: true };
+      },
+    },
+  );
+  assert.deepEqual(calls, [
+    { action: 'save', text: 'Prefers weekly reports' },
+    { action: 'propose_skill', text: 'Prepare a weekly report' },
+  ]);
+});
 
 test('the Router gets only its allowed tools and no workspace, web or browser', async () => {
   let checked = false;

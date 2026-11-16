@@ -57,13 +57,19 @@ Every turn of a card's session runs behind its client's wall:
 
 - **Brief.** The agent's instructions gain the client's title and brief. No other client's brief is shown.
 - **Connections.** Only the apps and MCP servers listed in the client's `connections` are offered. An `apps` call must name the `connectionId` of one of them; a call naming another client's connection is refused with the client it belongs to, and a call with no connection or an unlisted one is refused with the client's own connections.
-- **Memory and chat.** The owner's saved memory, related conversation and history search are shared across every client, so a card gets none of them: no memory index, no memory preparation, no related messages, and `manage_personal_context` is refused with the reason. The card's recent conversation holds only its own session's messages, not the main chat or other cards.
-- **Learned procedures.** Learned skills are shared across clients, so a card isn't shown them and can't read, save or patch one. Task guides still work.
+- **Memory and chat.** The owner's personal memory, related conversation and history search are shared across every client, so a card gets none of them. A card receives only its own client notes, explicitly shared preferences and approved shared team skills. `manage_personal_context` is refused. The card's recent conversation holds only its own session's messages, not the main chat or other cards.
+- **Learned procedures.** A card can propose a reusable team skill, but no other card sees it until the owner reviews and approves it. The owner's personal learned skills remain separate. Task guides still work.
 - **Cards.** The task ledger in the card's context lists only cards for the same client, and `task list` is refused.
 - **Owner-wide tools.** `manage_apps`, `pay` and `files` reach the owner's accounts, cards and computer across every client, so a card can't use them.
 - **Browser profiles.** A card opens only the saved browser profiles its own agent made for its own client, as described below.
 
 An agent answering an ask on a card works behind that card's wall.
+
+## Team memory
+
+Client-card agents can save lasting client notes and propose reusable skills with `team_memory`. The server chooses the client from the card; the agent cannot select a different client. It records the originating turn, refuses writes when saving is off and checks for secrets. When sensitive details are off, a model screens each proposed entry and a failed or uncertain check refuses it. Like other model checks, this screening can make mistakes.
+
+In **Settings → Memory**, **Team memory** lists notes, shared preferences and skill proposals. Search, edit or forget entries there. Select **View originating task** to see the saved turn's request; it does not show the exact message or tool result that supported the entry. Review and remove client details before approving a proposed skill for all teams. Team memory is separate from personal memory: clearing personal memory does not clear team entries. Forget team entries individually in Team memory.
 
 A card whose client file is missing or invalid can use no connections and is told to close with one question asking the owner to fix the client file.
 
