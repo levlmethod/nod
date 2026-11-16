@@ -4,6 +4,12 @@ import { actionTier, tierRules } from '../src/server/agents/tiers.ts';
 
 const tier = (action: string, args: Record<string, unknown> = {}) => actionTier(action, args)?.tier;
 
+test('internal Slack messages do not trigger the automatic send approval', () => {
+  assert.equal(tier('SLACK_SEND_MESSAGE', { channel: 'C123' }), 1);
+  assert.equal(tier('GMAIL_SEND_EMAIL', { to: 'client@example.test' }), 2);
+  assert.equal(tier('SLACK_DELETE_MESSAGE', { channel: 'C123' }), 2);
+});
+
 test('reads, research and drafts are Tier 1', () => {
   assert.equal(tier('GOOGLE_ANALYTICS_RUN_REPORT_GET'), 1);
   assert.equal(tier('mcp__krowdit__growth_meta_get_insights', { account: 'act_1' }), 1);

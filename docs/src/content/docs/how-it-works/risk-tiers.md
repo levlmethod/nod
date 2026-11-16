@@ -14,7 +14,7 @@ Agents working on cards act alone on low-risk work and wait for the owner on any
 | Tier 1 | Reads and research, drafts that aren't sent, new cards, and actions that only reduce spend, such as pausing an ad, ad set or campaign                                        | Runs without asking                     |
 | Tier 2 | Anything that raises spend or might (a budget or bid change, launching, resuming or turning on ads, paying), publishing or posting, sending to anyone, deleting or archiving | Waits for the owner's yes, in the queue |
 
-A budget change is always Tier 2, even when it lowers the budget, because the action alone doesn't show which way the spend moves. To cut spend without asking, an agent pauses instead.
+A budget change is always Tier 2, even when it lowers the budget, because the action alone doesn't show which way the spend moves. To cut spend without asking, an agent pauses instead. The connected app action `SLACK_SEND_MESSAGE` is Tier 1 for internal communication; Nod's trust check still evaluates it. Other Slack actions keep their usual rules.
 
 ## How a tier reaches the trust check
 

@@ -90,6 +90,8 @@ const amount = (value: unknown) =>
 
 export function actionTier(action: string, args: Record<string, unknown>): ActionTier | undefined {
   if (action.startsWith('NOD_')) return undefined;
+  if (action === 'SLACK_SEND_MESSAGE')
+    return { tier: 1, reason: 'It posts an internal Slack message.' };
   const entries = Object.entries(args);
   if (
     entries.some(([name, value]) => /budget|bid/i.test(name) && !/id$/i.test(name) && amount(value))
@@ -133,7 +135,7 @@ export function tierRules(
     : `${client.title}'s accounts`;
   return [
     `Agent tier rules for the ${agent.title} agent working on a ${client.title} card:`,
-    `- Go ahead without asking: reading and researching, including ${where} and public websites; preparing drafts that are not sent or published; and actions that only reduce ${client.title}'s ad spend on ${where}, such as pausing an ad, ad set or campaign.`,
-    `- Ask me first before any action that raises spend or might (a budget or bid change, launching, resuming or turning on ads, buying or paying for anything), publishes or posts anything, sends or replies to anyone, or deletes anything.`,
+    `- Go ahead without asking: reading and researching, including ${where} and public websites; posting internal messages with SLACK_SEND_MESSAGE on connected Slack workspaces; preparing drafts that are not sent or published; and actions that only reduce ${client.title}'s ad spend on ${where}, such as pausing an ad, ad set or campaign.`,
+    `- Ask me first before any action that raises spend or might (a budget or bid change, launching, resuming or turning on ads, buying or paying for anything), publishes or posts outside Slack, sends or replies outside Slack, or deletes anything.`,
   ].join('\n');
 }
