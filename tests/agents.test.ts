@@ -21,6 +21,55 @@ import { scanBoard, type CardSnapshot } from '../src/server/agents/pm-scan.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { createTeamMemory } from '../src/server/agents/team-memory.ts';
 import { ObjectStoreConflict, type PrivateObjectStore } from '../src/ports/object-storage.ts';
+import Fastify from 'fastify';
+import { registerTeamMemoryRoutes } from '../src/server/agents/team-memory-routes.ts';
+
+test('owner can review team memory, manage shared preferences, and approve skills', async () => {
+  const objects = new Map<string, { bytes: Uint8Array; version: string }>();
+  const store: PrivateObjectStore = {
+    async read(key) {
+      return objects.get(key);
+    },
+    async write(key, bytes, { expectedVersion }) {
+      if ((objects.get(key)?.version ?? null) !== expectedVersion) throw new ObjectStoreConflict();
+      const version = randomUUID();
+      objects.set(key, { bytes, version });
+      return version;
+    },
+    async remove(key) {
+      objects.delete(key);
+    },
+  };
+  const memory = createTeamMemory(store);
+  const proposal = await memory.proposeSkill('Draft a report', 'task:a', 'client-a');
+  const app = Fastify();
+  registerTeamMemoryRoutes(app, memory);
+  const preference = await app.inject({
+    method: 'POST',
+    url: '/api/team-memory/preferences',
+    payload: { text: 'Use plain English' },
+  });
+  assert.equal(preference.statusCode, 200);
+  const approved = await app.inject({
+    method: 'POST',
+    url: `/api/team-memory/skills/${proposal.id}/approve`,
+    payload: { text: 'Prepare a weekly report' },
+  });
+  assert.equal(approved.statusCode, 200);
+  const view = await app.inject({ method: 'GET', url: '/api/team-memory' });
+  assert.equal(view.statusCode, 200);
+  assert.equal(view.json().entries.length, 2);
+  assert.equal(
+    view.json().entries.find((row: { id: string }) => row.id === proposal.id).source,
+    'task:a',
+  );
+  const deleted = await app.inject({
+    method: 'DELETE',
+    url: `/api/team-memory/shared/${preference.json().id}`,
+  });
+  assert.equal(deleted.statusCode, 200);
+  await app.close();
+});
 
 test('team memory isolates clients and supports sourced review, correction and forgetting', async () => {
   const objects = new Map<string, { bytes: Uint8Array; version: string }>();
