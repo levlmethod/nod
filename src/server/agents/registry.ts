@@ -3,6 +3,7 @@ import { basename, join, relative, resolve } from 'node:path';
 import { Type, type Static } from '@sinclair/typebox';
 import type { ConnectedMcpServer, RuntimeContext } from '../../ports/agent.ts';
 import { clientsFolder, loadClients, wallCard, type ClientConfig } from './clients.ts';
+import { untrustedBlock } from '../../shared/untrusted.ts';
 import { configFile } from './config-file.ts';
 import type { BrainstormParticipant } from '../../ports/brainstorm.ts';
 import { brainstormCard, brainstormTop } from '../../shared/cards.ts';
@@ -271,6 +272,11 @@ export function createAgentBinding(options: {
   ) => Promise<{ sessionTurns: ReadonlySet<string>; clientCards: ReadonlySet<string> }>;
   pmSession?: (sessionId: string) => Promise<boolean>;
   browserProfiles?: (agent: string, client: string | null) => Promise<ReadonlySet<string>>;
+  teamMemory?: (client: string) => Promise<{
+    notes: Array<{ text: string }>;
+    preferences: Array<{ text: string }>;
+    skills: Array<{ text: string }>;
+  }>;
   root?: string;
   skills?: AgentSkillSources;
 }) {
@@ -330,7 +336,7 @@ export function createAgentBinding(options: {
         }
       }
       if (!card || !agent) return agent ? { agent } : {};
-      return wallCard(
+      const walled = wallCard(
         { ...context, history: context.history ?? [], agent },
         {
           client: card.client,
@@ -342,6 +348,12 @@ export function createAgentBinding(options: {
             : {}),
         },
       );
+      if (!card.client || !registry.clients.has(card.client) || !options.teamMemory) return walled;
+      const remembered = await options.teamMemory(card.client);
+      return {
+        ...walled,
+        memory: untrustedBlock('client memory', JSON.stringify(remembered).slice(0, 16000)),
+      };
     },
     participant: async (name: string): Promise<BrainstormParticipant | undefined> => {
       const { registry, skills } = await load();

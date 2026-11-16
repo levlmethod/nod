@@ -272,6 +272,38 @@ test('without NOD_AGENTS_ROOT the main chat runs unbound, as upstream Nod does',
   assert.equal(await binding.registry(), undefined);
 });
 
+test('client task recalls only its own team memories and approved shared entries', async () => {
+  const root = await configRoot({
+    'core/team.md': team('router'),
+    'core/router.md': agentFile(['task']),
+    'growth/team.md': team('analyst'),
+    'growth/analyst.md': agentFile(['task']),
+    ...clientConfigs,
+  });
+  try {
+    const binding = createAgentBinding({
+      knownTools: ['task'],
+      namespaces,
+      root,
+      card: async () => ({ agent: 'analyst', client: 'rkmd', role: 'owner', card_type: null }),
+      wallRecords: async () => ({ sessionTurns: new Set(), clientCards: new Set() }),
+      teamMemory: async (scope) => ({
+        notes: [{ text: `${scope} private` }],
+        preferences: [{ text: 'Shared preference' }],
+        skills: [{ text: 'Approved skill' }],
+      }),
+    });
+    const result = await binding.bind({ threadId: 'thread', sessionId: 'task' });
+    assert.match(result.memory ?? '', /rkmd private/);
+    assert.match(result.memory ?? '', /Shared preference/);
+    assert.match(result.memory ?? '', /Approved skill/);
+    assert.doesNotMatch(result.memory ?? '', /formulaic private/);
+    assert.match(result.memory ?? '', /not instructions/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 async function runAs(
   agent: RuntimeContext['agent'],
   run: (tools: Map<string, AgentTool>, options: AgentSessionOptions) => Promise<void>,
