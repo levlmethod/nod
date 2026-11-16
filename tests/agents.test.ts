@@ -566,6 +566,7 @@ test('client agent can find prior research and save it through its scoped memory
         /Only memory_learn writes notes from owner messages/,
       );
       assert.match(options.systemPrompt, /team_memory.*client/i);
+      assert.match(options.systemPrompt, /attributed prior research/);
       await tool.execute({ action: 'find', text: 'research' });
       await tool.execute({ action: 'save', text: 'Prefers weekly reports' });
       await tool.execute({ action: 'propose_skill', text: 'Prepare a weekly report' });
