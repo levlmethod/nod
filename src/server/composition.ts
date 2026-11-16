@@ -128,7 +128,12 @@ import { createApprovals, turnOrigin } from './approvals.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createAgentBinding } from './agents/registry.ts';
-import { createTeamMemory, lockTeamMemorySettings, saveTeamMemory } from './agents/team-memory.ts';
+import {
+  createTeamMemory,
+  findClientResults,
+  lockTeamMemorySettings,
+  saveTeamMemory,
+} from './agents/team-memory.ts';
 import { registerTeamMemoryRoutes } from './agents/team-memory-routes.ts';
 import { createCards } from './agents/cards.ts';
 import { createBoard } from './agents/board.ts';
@@ -2247,7 +2252,21 @@ async function initializeApplication(
                   ...agentBinding,
                   ...(validMemoryClient
                     ? {
-                        teamMemory: async (action: 'save' | 'propose_skill', text: string) => {
+                        teamMemory: async (
+                          action: 'find' | 'save' | 'propose_skill',
+                          text: string,
+                        ) => {
+                          if (action === 'find') {
+                            const active = await agents.registry();
+                            if (
+                              !active?.clients.has(memoryClient!) ||
+                              !active.agents.has(agentBinding.agent!.name)
+                            )
+                              throw new Error(
+                                'The agent or client configuration changed; task results are unavailable.',
+                              );
+                            return findClientResults(pool, ownerId, memoryClient!, text);
+                          }
                           const settings = await memory.view();
                           return saveTeamMemory({
                             text,

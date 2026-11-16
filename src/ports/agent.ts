@@ -165,7 +165,7 @@ export interface RuntimeContext {
     createdAt?: string | Date;
   }>;
   memory?: string;
-  teamMemory?(action: 'save' | 'propose_skill', text: string): Promise<unknown>;
+  teamMemory?(action: 'find' | 'save' | 'propose_skill', text: string): Promise<unknown>;
   memoryBrief?: MemoryBrief;
   learnedSkills?: Array<{ name: string; description: string }>;
   checkIn?: { budgetUsd: number; spentUsd: number; planUsd?: number };

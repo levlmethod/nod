@@ -835,15 +835,26 @@ export function createAgentRuntime(dependencies: {
       const prompts = (agent = context.agent) => {
         const system =
           context.proactivity?.instructions ??
-          systemPrompt(workspace, dependencies.skills, context.taskContext, context.background) +
-            agentPrompt(agent);
+          systemPrompt(
+            workspace,
+            dependencies.skills,
+            context.taskContext,
+            context.background,
+            false,
+            Boolean(context.teamMemory),
+          ) + agentPrompt(agent);
         return {
           system,
           compactInstructions: {
             systemPrompt: context.proactivity
               ? system
-              : compactSystemPrompt(workspace, skills, context.taskContext, context.background) +
-                agentPrompt(agent),
+              : compactSystemPrompt(
+                  workspace,
+                  skills,
+                  context.taskContext,
+                  context.background,
+                  Boolean(context.teamMemory),
+                ) + agentPrompt(agent),
             ownerContext: compactOwnerContext(context),
           },
         };

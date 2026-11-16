@@ -21,6 +21,7 @@ import { scanBoard, type CardSnapshot } from '../src/server/agents/pm-scan.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import {
   createTeamMemory,
+  findClientResults,
   lockTeamMemorySettings,
   saveTeamMemory,
 } from '../src/server/agents/team-memory.ts';
@@ -90,6 +91,35 @@ test(
         ['Synthetic client preference'],
       );
       assert.equal((await createTeamMemory(second).forClient('client-a')).notes.length, 0);
+      await pool.query(
+        'CREATE TABLE tasks (id uuid PRIMARY KEY, owner_id text NOT NULL, title text NOT NULL, state text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())',
+      );
+      await pool.query(
+        'CREATE TABLE agent_cards (task_id uuid NOT NULL, owner_id text NOT NULL, client text NOT NULL, result jsonb)',
+      );
+      const own = randomUUID();
+      const otherClient = randomUUID();
+      const otherOwner = randomUUID();
+      await pool.query(
+        "INSERT INTO tasks (id,owner_id,title,state) VALUES ($1,'owner-a','Research A','done'),($2,'owner-a','Research B','done'),($3,'owner-b','Research C','done')",
+        [own, otherClient, otherOwner],
+      );
+      await pool.query(
+        "INSERT INTO agent_cards (task_id,owner_id,client,result) VALUES ($1,'owner-a','client-a',$4::jsonb),($2,'owner-a','client-b',$5::jsonb),($3,'owner-b','client-a',$6::jsonb)",
+        [
+          own,
+          otherClient,
+          otherOwner,
+          JSON.stringify({ conclusion: 'Own research', evidence: ['https://example.test/a'] }),
+          JSON.stringify({ conclusion: 'Other client secret' }),
+          JSON.stringify({ conclusion: 'Other owner secret' }),
+        ],
+      );
+      const found = await findClientResults(pool, 'owner-a', 'client-a', 'research');
+      assert.equal(found.length, 1);
+      assert.equal(found[0]?.title, 'Research A');
+      assert.match(JSON.stringify(found), /Own research/);
+      assert.doesNotMatch(JSON.stringify(found), /Other client|Other owner/);
     } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
@@ -519,7 +549,7 @@ async function runAs(
   }
 }
 
-test('client agent can save a note and propose a skill through its scoped memory tool', async () => {
+test('client agent can find prior research and save it through its scoped memory tool', async () => {
   const calls: Array<{ action: string; text: string }> = [];
   await runAs(
     {
@@ -528,9 +558,15 @@ test('client agent can save a note and propose a skill through its scoped memory
       tools: ['team_memory'],
       instructions: 'Work on the client card.',
     },
-    async (tools) => {
+    async (tools, options) => {
       const tool = tools.get('team_memory');
       assert.ok(tool);
+      assert.doesNotMatch(
+        options.systemPrompt,
+        /Only memory_learn writes notes from owner messages/,
+      );
+      assert.match(options.systemPrompt, /team_memory.*client/i);
+      await tool.execute({ action: 'find', text: 'research' });
       await tool.execute({ action: 'save', text: 'Prefers weekly reports' });
       await tool.execute({ action: 'propose_skill', text: 'Prepare a weekly report' });
     },
@@ -542,6 +578,7 @@ test('client agent can save a note and propose a skill through its scoped memory
     },
   );
   assert.deepEqual(calls, [
+    { action: 'find', text: 'research' },
     { action: 'save', text: 'Prefers weekly reports' },
     { action: 'propose_skill', text: 'Prepare a weekly report' },
   ]);

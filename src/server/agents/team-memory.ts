@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { ObjectStoreConflict, type PrivateObjectStore } from '../../ports/object-storage.ts';
 import { maxBytes as personalMaxBytes, parse, render, unsafe } from '../memory-tree.ts';
 
@@ -28,6 +28,34 @@ const entry = z.object({
 });
 type Entry = z.infer<typeof entry>;
 const document = z.object({ entries: z.array(entry) }).strict();
+
+export async function findClientResults(
+  pool: Pick<Pool, 'query'>,
+  ownerId: string,
+  scope: string,
+  query: string,
+) {
+  client.parse(scope);
+  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0, 8);
+  const result = await pool.query<{
+    id: string;
+    title: string;
+    result: string;
+    truncated: boolean;
+  }>(
+    `SELECT t.id,t.title,left(c.result::text,16000) AS result,
+       length(c.result::text)>16000 AS truncated
+     FROM agent_cards c JOIN tasks t ON t.id=c.task_id AND t.owner_id=c.owner_id
+     WHERE c.owner_id=$1 AND c.client=$2 AND t.state='done' AND c.result IS NOT NULL
+       AND (cardinality($3::text[])=0 OR EXISTS (
+         SELECT 1 FROM unnest($3::text[]) term
+         WHERE strpos(lower(t.title),term)>0 OR strpos(lower(c.result::text),term)>0
+       ))
+     ORDER BY t.created_at DESC,t.id DESC LIMIT 10`,
+    [ownerId, scope, terms],
+  );
+  return result.rows;
+}
 
 export async function lockTeamMemorySettings(client: PoolClient, ownerId: string) {
   await client.query(
