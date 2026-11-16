@@ -58,16 +58,17 @@ export function TeamMemory() {
     }
   }
   return (
-    <section aria-label="Team memory" data-analytics-private>
+    <section className="team-memory" aria-label="Team memory" data-analytics-private>
       <h2>Team memory</h2>
       <p>
         Client notes stay with their client. Shared skills become available to all teams only after
         you approve them. Remove client-specific details before sharing a skill.
       </p>
       {error && <Notice>{error}</Notice>}
-      <form onSubmit={(event) => void add(event)}>
+      <form className="team-memory-form" onSubmit={(event) => void add(event)}>
         <label htmlFor="team-memory-preference">Shared preference</label>
         <input
+          className="input"
           id="team-memory-preference"
           value={preference}
           maxLength={4000}
@@ -79,6 +80,7 @@ export function TeamMemory() {
       </form>
       <label htmlFor="team-memory-search">Search team memory</label>
       <input
+        className="input"
         id="team-memory-search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -116,6 +118,7 @@ export function TeamMemory() {
                   <div>
                     <label htmlFor={`team-memory-${entry.id}`}>Memory text</label>
                     <textarea
+                      className="input"
                       id={`team-memory-${entry.id}`}
                       value={text}
                       maxLength={4000}
