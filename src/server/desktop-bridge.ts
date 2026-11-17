@@ -32,6 +32,61 @@ const operations = {
     .strict(),
 };
 
+const desktopPage = z.object({ url: z.url(), title: z.string(), text: z.string() });
+
+export function compactTaboolaSettings(result: unknown, configuredUrls: string[]) {
+  const envelope = z
+    .object({
+      content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]),
+      isError: z.literal(false).optional(),
+    })
+    .safeParse(result);
+  if (!envelope.success) return result;
+  let data: unknown;
+  try {
+    data = JSON.parse(envelope.data.content[0].text);
+  } catch {
+    return result;
+  }
+  const parsed = desktopPage.safeParse(data);
+  if (!parsed.success) return result;
+  const page = new URL(parsed.data.url);
+  const configured = configuredUrls.find((value) => {
+    const target = URL.parse(value);
+    return (
+      target &&
+      target.origin === 'https://ads.realizeperformance.com' &&
+      page.origin === target.origin &&
+      /^\/campaigns\/campaign\/edit\/[a-z0-9-]+\/\d+$/.test(target.pathname) &&
+      page.pathname === target.pathname &&
+      page.searchParams.get('accountId') === target.searchParams.get('accountId')
+    );
+  });
+  if (!configured) return result;
+  const lines = parsed.data.text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const observed = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    if (
+      !/A\/B Testing|ad delivery method|daily budget|lifetime spending limit|end date|eligib|minimum|maxim|number of ads|creative limit/i.test(
+        line,
+      )
+    )
+      continue;
+    for (const nearby of lines.slice(Math.max(0, index - 1), index + 3))
+      observed.add(nearby.slice(0, 300));
+  }
+  const excerpt = {
+    url: configured,
+    title: parsed.data.title.slice(0, 200),
+    text: [...observed].join('\n').slice(0, 4800),
+    scope: 'Visible settings excerpt. Omitted fields and limits are unverified.',
+  };
+  return { content: [{ type: 'text', text: JSON.stringify(excerpt) }] };
+}
+
 export async function desktopBrowserCall(
   config: { endpoint: string; keyPath: string },
   call: {

@@ -18,7 +18,7 @@ import { transaction } from './transaction.ts';
 import type { createAppGrantVault } from './vault-app-grants.ts';
 import type { TurnRef } from './thread.ts';
 import { isIntegrationFile } from './integration-files.ts';
-import { desktopBrowserCall } from './desktop-bridge.ts';
+import { compactTaboolaSettings, desktopBrowserCall } from './desktop-bridge.ts';
 import type { AnalyticsEvent, CaptureAnalytics } from './analytics.ts';
 import {
   captureConnection,
@@ -1481,6 +1481,13 @@ export async function createDiscoveredConnections(
               input,
               signal,
             );
+            if (
+              row.service === 'krowdit' &&
+              call.path.endpoint === options.desktopBrowser?.endpoint &&
+              (call.tool === 'desktop_browser_open' || call.tool === 'desktop_browser_read') &&
+              options.desktopBrowser.taboolaInspectionUrls
+            )
+              result = compactTaboolaSettings(result, options.desktopBrowser.taboolaInspectionUrls);
             if (
               turn &&
               row.service === 'krowdit' &&

@@ -4,7 +4,26 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { desktopBrowserCall } from '../src/server/desktop-bridge.ts';
+import { desktopBrowserCall, compactTaboolaSettings } from '../src/server/desktop-bridge.ts';
+
+test('Taboola inspection keeps settings evidence inline without recycling the report controls', () => {
+  const url = 'https://ads.realizeperformance.com/campaigns/campaign/edit/fixture/42?accountId=123';
+  const page = {
+    url,
+    title: 'Campaign settings',
+    text:
+      'Unrelated report\n'.repeat(2000) +
+      '\nDaily Budget\n13.30 USD\nChoose ad delivery method\nA/B Testing\nEnd Date\nNo End Date',
+    controls: [{ selector: '#save', text: 'Save' }],
+  };
+  const result = { content: [{ type: 'text', text: JSON.stringify(page) }] };
+  const compact = JSON.stringify(compactTaboolaSettings(result, [url]));
+  assert.match(compact, /13\.30 USD/);
+  assert.match(compact, /A\/B Testing/);
+  assert.doesNotMatch(compact, /#save/);
+  assert.ok(compact.length < 6000);
+  assert.equal(compactTaboolaSettings(result, [url.replace('123', '456')]), result);
+});
 
 test('desktop attestation binds a trusted turn and exact arguments to the configured MCP', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'nod-desktop-test-'));
