@@ -4326,7 +4326,12 @@ test(
 
 test('desktop upload confirmation clearly states that attachment can send the file', async () => {
   const communication = createCommunication({
-    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
+    pool: {
+      query: async () => ({
+        rows: [{ paths: [{ id: 'path', kind: 'mcp', endpoint: 'https://mcp.example.test/mcp' }] }],
+      }),
+    } as unknown as pg.Pool,
+    desktopBrowserEndpoint: 'https://mcp.example.test/mcp',
     ownerId: 'synthetic-owner',
     review: async () =>
       assert.fail('A file upload confirmation uses exact validated action details.'),
@@ -4335,6 +4340,8 @@ test('desktop upload confirmation clearly states that attachment can send the fi
     turn: { threadId: 'thread', turnId: 'turn' },
     action: 'CONNECTED_MCP_CALL',
     args: {
+      connectionId: 'connection',
+      pathId: 'path',
       tool: 'desktop_browser_upload',
       input: { name: 'sample.txt', selector: '#file', url: 'https://example.test/upload' },
     },
@@ -4348,7 +4355,12 @@ test('desktop upload confirmation clearly states that attachment can send the fi
 
 test('desktop upload confirmation rejects misleading filenames and destinations', async () => {
   const communication = createCommunication({
-    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
+    pool: {
+      query: async () => ({
+        rows: [{ paths: [{ id: 'path', kind: 'mcp', endpoint: 'https://mcp.example.test/mcp' }] }],
+      }),
+    } as unknown as pg.Pool,
+    desktopBrowserEndpoint: 'https://mcp.example.test/mcp',
     ownerId: 'synthetic-owner',
     review: async () => assert.fail('Invalid upload details must not be presented.'),
   });
@@ -4361,9 +4373,36 @@ test('desktop upload confirmation rejects misleading filenames and destinations'
       communication.describe({
         turn: { threadId: 'thread', turnId: 'turn' },
         action: 'CONNECTED_MCP_CALL',
-        args: { tool: 'desktop_browser_upload', input },
+        args: { connectionId: 'connection', pathId: 'path', tool: 'desktop_browser_upload', input },
       }),
       /desktop upload confirmation/i,
     );
   }
+});
+
+test('desktop upload wording does not trust another connection with the same tool name', async () => {
+  let reviewed = false;
+  const communication = createCommunication({
+    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
+    ownerId: 'synthetic-owner',
+    desktopBrowserEndpoint: 'https://mcp.example.test/mcp',
+    review: async (_instructions, input) => {
+      const request = input as Record<string, any>;
+      reviewed = true;
+      return request.purpose === 'confirmation_review'
+        ? { valid: true }
+        : { text: 'Run the connected app tool?', action: 'Run tool' };
+    },
+  });
+  await communication.describe({
+    turn: { threadId: 'thread', turnId: 'turn' },
+    action: 'CONNECTED_MCP_CALL',
+    args: {
+      connectionId: 'other',
+      pathId: 'other',
+      tool: 'desktop_browser_upload',
+      input: { name: 'sample.txt', selector: '#file', url: 'https://example.test/upload' },
+    },
+  });
+  assert.equal(reviewed, true);
 });

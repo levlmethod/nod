@@ -1075,6 +1075,7 @@ async function initializeApplication(
   const communication = createCommunication({
     pool,
     ownerId,
+    desktopBrowserEndpoint: process.env.NOD_DESKTOP_BROWSER_MCP_ENDPOINT,
     review,
     preferences: async () =>
       (await memory.load()).entries

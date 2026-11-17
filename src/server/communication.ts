@@ -101,6 +101,7 @@ function confirmationQuestion(value: string) {
 export function createCommunication(options: {
   pool: Pool;
   ownerId: string;
+  desktopBrowserEndpoint?: string;
   preferences?: () => Promise<string[]>;
   review: ModelReview;
 }) {
@@ -254,7 +255,30 @@ export function createCommunication(options: {
       delete args[key];
       delete details[key];
     }
+    let trustedDesktop = false;
     if (
+      proposal.action === 'CONNECTED_MCP_CALL' &&
+      options.desktopBrowserEndpoint &&
+      typeof proposal.args.connectionId === 'string' &&
+      typeof proposal.args.pathId === 'string' &&
+      (args.tool === 'desktop_browser_upload' || args.tool === 'desktop_browser_action')
+    ) {
+      const found = await options.pool.query(
+        "SELECT paths FROM discovered_connections WHERE owner_id=$1 AND id::text=$2 AND service='krowdit' AND NOT reconnect_required",
+        [options.ownerId, proposal.args.connectionId],
+      );
+      const paths = found.rows[0]?.paths;
+      trustedDesktop =
+        Array.isArray(paths) &&
+        paths.some(
+          (path: Record<string, unknown>) =>
+            path.id === proposal.args.pathId &&
+            path.kind === 'mcp' &&
+            path.endpoint === options.desktopBrowserEndpoint,
+        );
+    }
+    if (
+      trustedDesktop &&
       proposal.action === 'CONNECTED_MCP_CALL' &&
       (args.tool === 'desktop_browser_upload' || args.tool === 'desktop_browser_action') &&
       args.input &&
