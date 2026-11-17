@@ -14,7 +14,7 @@ const operations = {
     .strict(),
   action: z
     .object({
-      action: z.enum(['click', 'fill', 'select', 'scroll', 'press']),
+      action: z.enum(['click', 'fill', 'select', 'scroll', 'press', 'submit_upload']),
       selector: z.string().max(1000).optional(),
       text: z.string().max(500).optional(),
       value: z.string().max(2000).optional(),
