@@ -93,6 +93,12 @@ Only the core agents can't own cards. Every other agent has a model, a card budg
 
 The client tools come from the agency's Krowdit MCP server, listed by their full names, such as `mcp__krowdit__growth_ga4_run_report`. The middle part is the server's service name, so connect the server with the service name `krowdit`, or the agents won't see its tools. A card still sees a tool only when the server is one of its client's `connections`. The agents get read tools and Gmail drafts, never a tool that sends, replies, refunds, archives or deletes. Where a client has no tools for a source, such as Taboola, RKMD's GA4 or Krowdit's Stripe, the agent reads it in its browser profile for that client, so the analysts list `browser`, `browser_session` and `sign_in`.
 
+### Desktop Chrome through Krowdit
+
+This installation can give teams tools for the owner's visible desktop Chrome through the Krowdit MCP and the owner's Chrome extension. Each Nod turn gets its own tab; unrelated tabs are not shared. The browser uses the owner's regular Chrome profile, so any signed-in account in that profile may be accessible to every team assigned the connection. The extension's Stop sharing control disconnects the tabs. The existing Krowdit bridge restricts actions and does not offer form submission or credential filling through these tools.
+
+The operator must connect the Krowdit MCP, assign its account to each client, add the desktop tools to the chosen agents, enable the Slack pilot's Nod bridge, and configure `NOD_DESKTOP_BROWSER_MCP_ENDPOINT` and `NOD_DESKTOP_BROWSER_KEY_FILE` on Nod's server. The endpoint must exactly match the connected MCP address. The key file must contain the same owner-only 256-bit hex key used by the bridge. The key stays on the server and is never passed to agents. Nod signs each request for its running turn and closes its tab when the turn ends; an expired bridge job is also cleaned up if Nod cannot close it. A missing extension, disabled sharing or unavailable bridge is reported as an error.
+
 ## Required skills
 
 An agent's `skills`, plus the `cardSkills` listed for the card's type, are added in full to the end of its system prompt before its first turn and on every turn after, so the agent doesn't have to choose to read them. The Router gets its own `skills` the same way. Nod looks for each name first in the fork's `agent-skills/` folder (`agent-skills/<name>/SKILL.md`, or the folder in `NOD_AGENT_SKILLS_ROOT`) and then in Nod's built-in skills. Each card turn adds a `Loaded skills:` line naming them to the card's activity.

@@ -11,7 +11,17 @@ import {
   verify,
   webcrypto,
 } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, stat, symlink } from 'node:fs/promises';
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -7273,6 +7283,7 @@ test(
       grantVault,
       transport,
       oauth,
+      desktopBrowser: { endpoint: 'https://93.184.216.34/krowdit-mcp', keyPath: '/test-only/key' },
     };
     (await createDiscoveredConnections(pool, options)).registerRoutes(app);
     const create = (payload: Record<string, unknown>) =>
@@ -7300,6 +7311,16 @@ test(
     assert.equal(response.statusCode, 200, response.body);
     assert.equal(response.headers['cache-control'], 'no-store');
     const { id } = response.json();
+    const desktopProposal = await create({ ...input, endpoint: options.desktopBrowser.endpoint });
+    assert.equal(desktopProposal.statusCode, 200, desktopProposal.body);
+    assert.equal(
+      (
+        await pool.query('SELECT service FROM discovered_connection_proposals WHERE id=$1', [
+          desktopProposal.json().id,
+        ])
+      ).rows[0].service,
+      'krowdit',
+    );
     const saved = (
       await pool.query(
         'SELECT owner_id,paths,turn_id,callback_return_to FROM discovered_connection_proposals WHERE id=$1',
@@ -8287,6 +8308,95 @@ test(
       },
     );
     assert.deepEqual(toolCalls.at(-1), input);
+  },
+);
+
+test(
+  'Nod desktop MCP calls attach a trusted turn attestation only to the configured connection',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const schema = `test_desktop_bridge_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const dir = await mkdtemp(join(tmpdir(), 'nod-desktop-integration-'));
+    t.after(async () => {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const keyPath = join(dir, 'key');
+    await writeFile(keyPath, '07'.repeat(32), { mode: 0o600 });
+    const keyStore = { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 3) };
+    const grantVault = await createAppGrantVault(pool, { ownerId: 'owner', keyStore });
+    const received: Record<string, unknown>[] = [];
+    const endpoint = 'https://fixture.example/mcp';
+    const transport = createDiscoveredTransport(async (_input, init) => {
+      const message = JSON.parse(String(init?.body));
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      if (message.method === 'tools/call') received.push(message.params.arguments);
+      return Response.json({
+        jsonrpc: '2.0',
+        id: message.id,
+        result:
+          message.method === 'initialize'
+            ? {
+                protocolVersion: message.params.protocolVersion,
+                capabilities: { tools: {} },
+                serverInfo: { name: 'fixture', version: '1' },
+              }
+            : { content: [{ type: 'text', text: 'opened' }] },
+      });
+    });
+    const discovered = await createDiscoveredConnections(pool, {
+      ownerId: 'owner',
+      baseUrl: 'http://localhost:4310',
+      grantVault,
+      transport,
+      oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
+      desktopBrowser: { endpoint, keyPath },
+    });
+    const connectionId = randomUUID();
+    const pathId = randomUUID();
+    await pool.query(
+      'INSERT INTO discovered_connections(id,owner_id,service,name,account_name,paths) VALUES($1,$2,$3,$4,$5,$6)',
+      [
+        connectionId,
+        'owner',
+        'krowdit',
+        'Krowdit',
+        'Nod',
+        JSON.stringify([{ id: pathId, kind: 'mcp', endpoint, auth: 'bearer' }]),
+      ],
+    );
+    await grantVault.put(connectionId, 'synthetic-token');
+    const args = {
+      connectionId,
+      pathId,
+      tool: 'desktop_browser_open',
+      input: { url: 'https://example.com/' },
+    };
+    const turn = { threadId: randomUUID(), turnId: randomUUID() };
+    await discovered.execute('CONNECTED_MCP_CALL', args, turn);
+    const sent = received.at(-1)!;
+    const auth = sent.nod_auth as { payload: string; signature: string };
+    assert.equal(JSON.parse(Buffer.from(auth.payload, 'base64url').toString()).turnId, turn.turnId);
+    assert.equal(sent.url, 'https://example.com/');
+    await assert.rejects(discovered.execute('CONNECTED_MCP_CALL', args), /not configured/i);
+    assert.equal(received.length, 1);
+    await discovered.finishDesktopTurn(turn);
+    assert.equal(received.length, 2);
+    const closed = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(closed.payload, 'base64url').toString()).operation,
+      'close',
+    );
+    await discovered.finishDesktopTurn(turn);
+    assert.equal(received.length, 2);
   },
 );
 

@@ -1271,10 +1271,23 @@ async function initializeApplication(
   });
   const taboola = createTaboola({ pool, ownerId, grantVault });
   await taboola.initialize();
+  const desktopKeyPath = process.env.NOD_DESKTOP_BROWSER_KEY_FILE;
+  const desktopEndpoint = process.env.NOD_DESKTOP_BROWSER_MCP_ENDPOINT;
+  if (!!desktopKeyPath !== !!desktopEndpoint)
+    throw new Error('Configure both Nod desktop browser key file and MCP endpoint.');
+  if (desktopEndpoint) {
+    const url = new URL(desktopEndpoint);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+      throw new Error('Nod desktop browser MCP endpoint must be a plain HTTPS address.');
+  }
   const discovered = await createDiscoveredConnections(pool, {
     analytics: captureAnalytics,
     analyticsConsent,
     ownerId,
+    desktopBrowser:
+      desktopKeyPath && desktopEndpoint
+        ? { keyPath: desktopKeyPath, endpoint: desktopEndpoint }
+        : undefined,
     baseUrl: publicOrigin,
     grantVault,
     transport: createDiscoveredTransport(),
@@ -2161,6 +2174,7 @@ async function initializeApplication(
     }
     await startThreadWorkers({
       present: communication.present,
+      finishDesktopTurn: discovered.finishDesktopTurn,
       taskChecks: tasks.resumeDue,
       analytics: captureAnalytics,
       currentModel: () => adapters.model,

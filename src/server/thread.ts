@@ -212,6 +212,7 @@ export interface ThreadDependencies {
   settleTask?: (turn: TurnRef, result: string) => Promise<void>;
   taskLedger?: (threadId: string) => Promise<NonNullable<RuntimeContext['tasks']>>;
   startTurn?: (turn: TurnRef) => Promise<void>;
+  finishDesktopTurn?: (turn: TurnRef) => Promise<void>;
   runTurn: (context: RuntimeContext) => Promise<RuntimeResult>;
   speech: Pick<SpeechService, 'synthesize'> & Partial<Pick<SpeechService, 'configured'>>;
   audioReplies?: () => Promise<SpeechReplyMode>;
@@ -2326,6 +2327,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         logFailure('turn_failed', error, { threadId, turnId, sessionId: turn.session_id });
     }
   } finally {
+    await dependencies
+      .finishDesktopTurn?.(ref)
+      .catch((error: unknown) =>
+        logFailure('desktop_browser_cleanup_failed', error, { threadId, turnId }),
+      );
     if (signal.aborted && !stopping)
       await cancellationTransaction((client) =>
         client.query(

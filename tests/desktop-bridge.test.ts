@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { desktopBrowserCall } from '../src/server/desktop-bridge.ts';
+
+test('desktop attestation binds a trusted turn and exact arguments to the configured MCP', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'nod-desktop-test-'));
+  const keyPath = join(dir, 'key');
+  const key = Buffer.alloc(32, 7);
+  await writeFile(keyPath, key.toString('hex'), { mode: 0o600 });
+  const config = { endpoint: 'https://mcp.example.test/mcp/agents', keyPath };
+  const call = {
+    service: 'krowdit',
+    endpoint: config.endpoint,
+    tool: 'desktop_browser_open',
+    input: { url: 'https://example.com/' },
+    turnId: 'turn-1',
+  };
+  try {
+    const result = await desktopBrowserCall(config, call);
+    const auth = result.nod_auth as { payload: string; signature: string };
+    assert.equal(auth.signature, createHmac('sha256', key).update(auth.payload).digest('hex'));
+    const claim = JSON.parse(Buffer.from(auth.payload, 'base64url').toString());
+    assert.equal(claim.turnId, 'turn-1');
+    assert.equal(claim.operation, 'open');
+    assert.deepEqual(claim.args, call.input);
+    await assert.rejects(
+      desktopBrowserCall(config, { ...call, endpoint: 'https://evil.example/mcp' }),
+      /connection/i,
+    );
+    await assert.rejects(desktopBrowserCall(config, { ...call, turnId: '' }), /turn/i);
+    await assert.rejects(
+      desktopBrowserCall(config, { ...call, input: { url: 'https://example.com/', nod_auth: {} } }),
+      /arguments/i,
+    );
+    await chmod(keyPath, 0o644);
+    await assert.rejects(desktopBrowserCall(config, call), /permissions/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -18,6 +18,7 @@ import { transaction } from './transaction.ts';
 import type { createAppGrantVault } from './vault-app-grants.ts';
 import type { TurnRef } from './thread.ts';
 import { isIntegrationFile } from './integration-files.ts';
+import { desktopBrowserCall } from './desktop-bridge.ts';
 import type { AnalyticsEvent, CaptureAnalytics } from './analytics.ts';
 import {
   captureConnection,
@@ -271,9 +272,11 @@ export async function createDiscoveredConnections(
     resumeConnection?: (turnId: string, service: string) => Promise<boolean>;
     local?: (origin: string) => { transport: DiscoveredTransport; oauth: DiscoveredOAuth };
     refresh?: () => void;
+    desktopBrowser?: { endpoint: string; keyPath: string };
   },
 ) {
   const owner = options.ownerId;
+  const desktopTurns = new Map<string, { connectionId: string; pathId: string }>();
   function connection(path: AccessPath): AnalyticsConnection {
     return {
       connection_method: path.kind,
@@ -1421,14 +1424,36 @@ export async function createDiscoveredConnections(
               call.timeoutSeconds,
               signal,
             );
-          } else
+          } else {
+            let input = call.input;
+            if (row.service === 'krowdit' && call.tool.startsWith('desktop_browser_')) {
+              if (!options.desktopBrowser || !turn)
+                throw error('Desktop browser bridge is not configured for this task.', 503);
+              input = await desktopBrowserCall(options.desktopBrowser, {
+                service: row.service,
+                endpoint: call.path.endpoint,
+                tool: call.tool,
+                input,
+                turnId: turn.turnId,
+              });
+              if (call.tool === 'desktop_browser_open')
+                desktopTurns.set(turn.turnId, { connectionId: row.id, pathId: call.path.id });
+            }
             result = await via(call.path).transport.callTool(
               call.path.endpoint,
               headers(call.path, token),
               call.tool,
-              call.input,
+              input,
               signal,
             );
+            if (
+              turn &&
+              row.service === 'krowdit' &&
+              call.tool === 'desktop_browser_close' &&
+              succeeded(result)
+            )
+              desktopTurns.delete(turn.turnId);
+          }
           return hide(result);
         },
         signal,
@@ -1474,7 +1499,10 @@ export async function createDiscoveredConnections(
       const endpoint = await options.transport.validateEndpoint(parsed.data.endpoint).catch(() => {
         throw error('Use a public HTTPS server address without a query or fragment.');
       });
-      const service = `mcp-${createHash('sha256').update(endpoint).digest('hex').slice(0, 24)}`;
+      const service =
+        endpoint === options.desktopBrowser?.endpoint
+          ? 'krowdit'
+          : `mcp-${createHash('sha256').update(endpoint).digest('hex').slice(0, 24)}`;
       const result = await create(
         {
           name,
@@ -1585,6 +1613,17 @@ export async function createDiscoveredConnections(
       await selected(action, args, client);
     },
     execute,
+    finishDesktopTurn: async (turn: TurnRef) => {
+      const target = desktopTurns.get(turn.turnId);
+      if (!target) return;
+      desktopTurns.delete(turn.turnId);
+      await execute(
+        'CONNECTED_MCP_CALL',
+        { ...target, tool: 'desktop_browser_close', input: {} },
+        turn,
+        AbortSignal.timeout(5000),
+      );
+    },
     disconnect,
     registerRoutes,
   };
