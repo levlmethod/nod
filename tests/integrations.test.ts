@@ -8483,6 +8483,40 @@ test(
       'close',
     );
 
+    const clickTurn = { threadId: randomUUID(), turnId: randomUUID() };
+    const clickReply = { threadId: clickTurn.threadId, turnId: randomUUID() };
+    const click = {
+      connectionId,
+      pathId,
+      tool: 'desktop_browser_action',
+      input: { action: 'click', selector: '#details' },
+    };
+    await discovered.execute('CONNECTED_MCP_CALL', args, clickTurn);
+    await pool.query('INSERT INTO approvals VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+      'owner',
+      clickTurn.threadId,
+      clickTurn.turnId,
+      null,
+      'pending',
+      'CONNECTED_MCP_CALL',
+      JSON.stringify(click),
+    ]);
+    const beforeWaiting = received.length;
+    await discovered.finishDesktopTurn(clickTurn);
+    assert.equal(received.length, beforeWaiting, 'a pending click keeps its desktop tab');
+    await pool.query('UPDATE approvals SET status=$1, execution_turn_id=$2 WHERE turn_id=$3', [
+      'executing',
+      clickReply.turnId,
+      clickTurn.turnId,
+    ]);
+    await discovered.execute('CONNECTED_MCP_CALL', click, clickReply);
+    const resumedClick = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(resumedClick.payload, 'base64url').toString()).turnId,
+      clickTurn.turnId,
+    );
+    await discovered.finishDesktopTurn(clickReply);
+
     const declinedTurn = { threadId: randomUUID(), turnId: randomUUID() };
     const declineReply = { threadId: declinedTurn.threadId, turnId: randomUUID() };
     await discovered.execute('CONNECTED_MCP_CALL', args, declinedTurn);
@@ -8493,7 +8527,7 @@ test(
       null,
       'pending',
       'CONNECTED_MCP_CALL',
-      JSON.stringify(upload),
+      JSON.stringify(click),
     ]);
     await discovered.finishDesktopTurn(declinedTurn);
     await pool.query('UPDATE approvals SET status=$1, execution_turn_id=$2 WHERE turn_id=$3', [

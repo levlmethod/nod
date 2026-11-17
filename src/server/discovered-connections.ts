@@ -1713,9 +1713,8 @@ export async function createDiscoveredConnections(
           previous &&
           approval.args?.connectionId === previous.connectionId &&
           approval.args?.pathId === previous.pathId &&
-          (approval.args?.tool === 'desktop_browser_upload' ||
-            (approval.args?.tool === 'desktop_browser_action' &&
-              approval.args?.input?.action === 'submit_upload'))
+          typeof approval.args?.tool === 'string' &&
+          approval.args.tool.startsWith('desktop_browser_')
         ) {
           desktopTurns.delete(approval.turn_id);
           desktopTurns.set(turn.turnId, previous);
@@ -1725,7 +1724,7 @@ export async function createDiscoveredConnections(
       if (!target) return;
       if (await hasApprovals()) {
         const pending = await pool.query(
-          `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action='CONNECTED_MCP_CALL' AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND (args->>'tool'='desktop_browser_upload' OR (args->>'tool'='desktop_browser_action' AND args->'input'->>'action'='submit_upload')) LIMIT 1`,
+          `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action='CONNECTED_MCP_CALL' AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND left(args->>'tool', 16)='desktop_browser_' LIMIT 1`,
           [owner, turn.threadId, turn.turnId, target.connectionId, target.pathId],
         );
         if (pending.rowCount) return;

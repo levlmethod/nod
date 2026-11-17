@@ -286,6 +286,14 @@ export function createCommunication(options: {
       !Array.isArray(args.input)
     ) {
       const input = { ...(args.input as Record<string, unknown>) };
+      if (
+        args.tool === 'desktop_browser_action' &&
+        input.action === 'click' &&
+        (typeof input.text !== 'string' || !input.text.trim())
+      )
+        throw new Error(
+          'Read the current page and identify the control by its exact visible text before requesting a desktop click.',
+        );
       if (args.tool === 'desktop_browser_upload') {
         if (
           typeof input.name !== 'string' ||

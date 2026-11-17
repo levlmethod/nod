@@ -429,6 +429,35 @@ test('confirmation keeps copied page links visible without making them active', 
   );
 });
 
+test('desktop click approval refuses an unidentified control', async () => {
+  const endpoint = 'https://fixture.example/mcp';
+  const communication = createCommunication({
+    pool: {
+      query: async (sql: string) => ({
+        rows: sql.includes('SELECT paths')
+          ? [{ paths: [{ id: 'path', kind: 'mcp', endpoint }] }]
+          : [],
+      }),
+    } as unknown as pg.Pool,
+    ownerId: 'owner',
+    desktopBrowserEndpoint: endpoint,
+    review: async () => ({ text: 'Click the selected button?', action: 'Click' }),
+  });
+  await assert.rejects(
+    communication.describe({
+      turn: { threadId: 'thread', turnId: 'turn' },
+      action: 'CONNECTED_MCP_CALL',
+      args: {
+        connectionId: 'connection',
+        pathId: 'path',
+        tool: 'desktop_browser_action',
+        input: { action: 'click', selector: '#unknown' },
+      },
+    }),
+    /read.*page.*control/i,
+  );
+});
+
 test('Gmail deletion names verified identity without model wording', async () => {
   const communication = createCommunication({
     pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
