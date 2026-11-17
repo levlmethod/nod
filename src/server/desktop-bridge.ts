@@ -10,7 +10,11 @@ const operations = {
   close: z.object({}).strict(),
   files: z.object({}).strict(),
   upload: z
-    .object({ name: z.string().min(1).max(255), selector: z.string().min(1).max(1000) })
+    .object({
+      name: z.string().min(1).max(255),
+      selector: z.string().min(1).max(1000),
+      url: z.url({ protocol: /^https$/ }).max(2048),
+    })
     .strict(),
   action: z
     .object({
@@ -18,6 +22,10 @@ const operations = {
       selector: z.string().max(1000).optional(),
       text: z.string().max(500).optional(),
       value: z.string().max(2000).optional(),
+      url: z
+        .url({ protocol: /^https$/ })
+        .max(2048)
+        .optional(),
     })
     .strict(),
 };

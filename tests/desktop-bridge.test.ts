@@ -54,13 +54,17 @@ test('desktop upload attestation binds the selected filename and control to the 
         service: 'krowdit',
         endpoint: 'https://mcp.example.test',
         tool: 'desktop_browser_upload',
-        input: { name: 'example.txt', selector: '#file' },
+        input: { name: 'example.txt', selector: '#file', url: 'https://example.com/upload' },
         turnId: 'turn-1',
       },
     );
     const auth = result.nod_auth as { payload: string };
     const claim = JSON.parse(Buffer.from(auth.payload, 'base64url').toString());
-    assert.deepEqual(claim.args, { name: 'example.txt', selector: '#file' });
+    assert.deepEqual(claim.args, {
+      name: 'example.txt',
+      selector: '#file',
+      url: 'https://example.com/upload',
+    });
     assert.equal(claim.turnId, 'turn-1');
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -78,13 +82,17 @@ test('desktop upload submit remains bound to its turn and observed button', asyn
         service: 'krowdit',
         endpoint: 'https://mcp.example.test',
         tool: 'desktop_browser_action',
-        input: { action: 'submit_upload', selector: '#submit' },
+        input: { action: 'submit_upload', selector: '#submit', url: 'https://example.com/upload' },
         turnId: 'turn-1',
       },
     );
     const auth = result.nod_auth as { payload: string };
     const claim = JSON.parse(Buffer.from(auth.payload, 'base64url').toString());
-    assert.deepEqual(claim.args, { action: 'submit_upload', selector: '#submit' });
+    assert.deepEqual(claim.args, {
+      action: 'submit_upload',
+      selector: '#submit',
+      url: 'https://example.com/upload',
+    });
     assert.equal(claim.turnId, 'turn-1');
   } finally {
     await rm(dir, { recursive: true, force: true });
