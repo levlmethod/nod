@@ -8358,7 +8358,13 @@ test(
       grantVault,
       transport,
       oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
-      desktopBrowser: { endpoint, keyPath },
+      desktopBrowser: {
+        endpoint,
+        keyPath,
+        taboolaInspectionUrls: [
+          'https://ads.realizeperformance.com/campaigns/campaign/edit/fixture-account/42?accountId=123',
+        ],
+      },
     });
     const connectionId = randomUUID();
     const pathId = randomUUID();
@@ -8381,6 +8387,30 @@ test(
       input: { url: 'https://example.com/' },
     };
     const turn = { threadId: randomUUID(), turnId: randomUUID() };
+    const settings =
+      'https://ads.realizeperformance.com/campaigns/campaign/edit/fixture-account/42?accountId=123';
+    const openSettings = { ...args, input: { url: settings } };
+    assert.equal(
+      await discovered.rkmdDesktopInspection('CONNECTED_MCP_CALL', openSettings),
+      'campaign settings',
+    );
+    for (const url of [
+      settings.replace('123', '1'),
+      settings + '&save=true',
+      settings.replace('/42', '/1'),
+    ]) {
+      assert.equal(
+        await discovered.rkmdDesktopInspection('CONNECTED_MCP_CALL', { ...args, input: { url } }),
+        undefined,
+      );
+    }
+    assert.equal(
+      await discovered.rkmdDesktopInspection('CONNECTED_MCP_CALL', {
+        ...openSettings,
+        tool: 'desktop_browser_action',
+      }),
+      undefined,
+    );
     await discovered.execute('CONNECTED_MCP_CALL', args, turn);
     const sent = received.at(-1)!;
     const auth = sent.nod_auth as { payload: string; signature: string };
@@ -8544,6 +8574,17 @@ test(
     assert.equal(
       JSON.parse(Buffer.from(declinedClose.payload, 'base64url').toString()).operation,
       'close',
+    );
+
+    const blockedTurn = { threadId: randomUUID(), turnId: randomUUID() };
+    await discovered.execute('CONNECTED_MCP_CALL', openSettings, blockedTurn);
+    const beforeHandoff = received.length;
+    discovered.holdBlockedInspection(blockedTurn, openSettings);
+    await discovered.finishDesktopTurn(blockedTurn);
+    assert.equal(
+      received.length,
+      beforeHandoff,
+      'a blocked inspection leaves its task tab available',
     );
   },
 );

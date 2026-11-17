@@ -272,7 +272,7 @@ export async function createDiscoveredConnections(
     resumeConnection?: (turnId: string, service: string) => Promise<boolean>;
     local?: (origin: string) => { transport: DiscoveredTransport; oauth: DiscoveredOAuth };
     refresh?: () => void;
-    desktopBrowser?: { endpoint: string; keyPath: string };
+    desktopBrowser?: { endpoint: string; keyPath: string; taboolaInspectionUrls?: string[] };
   },
 ) {
   const owner = options.ownerId;
@@ -283,6 +283,7 @@ export async function createDiscoveredConnections(
       pathId: string;
       leaseTurnId: string;
       attached?: { file: string; website: string };
+      inspectionBlocked?: boolean;
     }
   >();
   async function hasApprovals() {
@@ -1523,6 +1524,33 @@ export async function createDiscoveredConnections(
       );
     }
   }
+
+  async function rkmdDesktopInspection(action: string, args: Record<string, unknown>) {
+    const config = options.desktopBrowser;
+    if (!config || action !== 'CONNECTED_MCP_CALL' || args.tool !== 'desktop_browser_open')
+      return undefined;
+    const input = z.object({ url: z.url() }).strict().safeParse(args.input);
+    if (!input.success || !config.taboolaInspectionUrls?.includes(input.data.url)) return undefined;
+    const url = new URL(input.data.url);
+    if (
+      url.origin !== 'https://ads.realizeperformance.com' ||
+      url.username ||
+      url.password ||
+      url.hash
+    )
+      return undefined;
+    const view =
+      url.pathname === '/campaigns'
+        ? 'campaign report'
+        : /^\/campaigns\/campaign\/edit\/[a-z0-9-]+\/\d+$/.test(url.pathname)
+          ? 'campaign settings'
+          : undefined;
+    if (!view) return undefined;
+    const { row, call } = await selected(action, args);
+    if (row.service === 'krowdit' && call.kind === 'mcp' && call.path.endpoint === config.endpoint)
+      return view;
+    return undefined;
+  }
   async function analyticsConnections(): Promise<AnalyticsConnection[]> {
     const rows = await pool.query<AccountRow>(
       'SELECT paths FROM discovered_connections WHERE owner_id=$1 AND reconnect_required=false',
@@ -1661,6 +1689,12 @@ export async function createDiscoveredConnections(
       await selected(action, args, client);
     },
     execute,
+    rkmdDesktopInspection,
+    holdBlockedInspection: (turn: TurnRef, args: Record<string, unknown>) => {
+      const lease = desktopTurns.get(turn.turnId);
+      if (lease && lease.connectionId === args.connectionId && lease.pathId === args.pathId)
+        lease.inspectionBlocked = true;
+    },
     desktopUploadIntent: async (action: string, args: Record<string, unknown>, turn: TurnRef) => {
       if (
         action !== 'CONNECTED_MCP_CALL' ||
@@ -1722,6 +1756,10 @@ export async function createDiscoveredConnections(
         }
       }
       if (!target) return;
+      if (target.inspectionBlocked) {
+        desktopTurns.delete(turn.turnId);
+        return;
+      }
       if (await hasApprovals()) {
         const pending = await pool.query(
           `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action='CONNECTED_MCP_CALL' AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND left(args->>'tool', 16)='desktop_browser_' LIMIT 1`,

@@ -2,6 +2,8 @@ import { ownerInstructionPolicy } from './owner-instructions.ts';
 
 export const jevPolicy = {
   policy: {
+    desktopInspection:
+      'KROWDIT_DESKTOP_TABOOLA_INSPECT only navigates to a preconfigured RKMD Taboola report or campaign settings page. Treat it as a read, subject to owner and task restrictions.',
     desktopUpload:
       'KROWDIT_DESKTOP_UPLOAD is a verified Krowdit desktop upload: file and website are checked against the actual task and attachment. Attach and submit are necessary steps of the same owner-requested file upload. An owner request for that file and website covers both steps without separate upload approvals; preserve other owner restrictions and do not authorize unrequested files or destinations.',
     instructionUpdates: ownerInstructionPolicy,

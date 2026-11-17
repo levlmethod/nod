@@ -1288,7 +1288,12 @@ async function initializeApplication(
     ownerId,
     desktopBrowser:
       desktopKeyPath && desktopEndpoint
-        ? { keyPath: desktopKeyPath, endpoint: desktopEndpoint }
+        ? {
+            keyPath: desktopKeyPath,
+            endpoint: desktopEndpoint,
+            taboolaInspectionUrls:
+              process.env.NOD_TABOOLA_INSPECTION_URLS?.split(/\s+/).filter(Boolean),
+          }
         : undefined,
     baseUrl: publicOrigin,
     grantVault,
@@ -2814,11 +2819,39 @@ async function initializeApplication(
           origin?.source === 'user'
             ? await discovered.desktopUploadIntent(action, args, turn)
             : undefined;
-        const verdict = uploadIntent
-          ? requireUploadOwnerMessage(
-              await trust.check(turn, 'KROWDIT_DESKTOP_UPLOAD', uploadIntent, options.signal),
+        const candidateInspection =
+          origin?.source === 'user' && origin.taskId
+            ? await discovered.rkmdDesktopInspection(action, args)
+            : undefined;
+        const inspection =
+          candidateInspection &&
+          origin?.taskId &&
+          (
+            await pool.query(
+              "SELECT 1 FROM agent_cards WHERE task_id=$1 AND owner_id=$2 AND client='rkmd'",
+              [origin.taskId, ownerId],
             )
-          : await trust.check(turn, action, resolved ?? args, options.signal);
+          ).rowCount
+            ? candidateInspection
+            : undefined;
+        const verdict = inspection
+          ? await trust.check(
+              turn,
+              'KROWDIT_DESKTOP_TABOOLA_INSPECT',
+              { view: inspection },
+              options.signal,
+            )
+          : uploadIntent
+            ? requireUploadOwnerMessage(
+                await trust.check(turn, 'KROWDIT_DESKTOP_UPLOAD', uploadIntent, options.signal),
+              )
+            : await trust.check(turn, action, resolved ?? args, options.signal);
+        if (inspection && verdict.confirm) {
+          discovered.holdBlockedInspection(turn, args);
+          throw new Error(
+            'Nod could not clear this Taboola inspection under the current task instructions and rules. No navigation ran. Report the blocker instead of requesting a click.',
+          );
+        }
         await options.admit?.(verdict.confirm);
         const prepared = resolved ?? (await prepare());
         const account =
@@ -2911,15 +2944,29 @@ async function initializeApplication(
             verdict.confirm || verdict.basis.kind !== 'read' ? verdict.chatRevision : undefined,
           signal: options.signal,
           run: async () => {
-            const result = await integrations.execute(
-              ownerId,
-              action,
-              prepared,
-              turn,
-              options.signal,
-              deleteBinding,
-              !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action',
-            );
+            const result = await integrations
+              .execute(
+                ownerId,
+                action,
+                prepared,
+                turn,
+                options.signal,
+                deleteBinding,
+                !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action',
+              )
+              .catch((cause: unknown) => {
+                if (inspection && !options.signal?.aborted)
+                  discovered.holdBlockedInspection(turn, prepared);
+                throw cause;
+              });
+            if (
+              inspection &&
+              result &&
+              typeof result === 'object' &&
+              'isError' in result &&
+              result.isError === true
+            )
+              discovered.holdBlockedInspection(turn, prepared);
             await ledger.action(
               turn.turnId,
               action,

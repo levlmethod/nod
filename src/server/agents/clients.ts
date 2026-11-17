@@ -187,10 +187,17 @@ export function wallCard(
   const brief = client
     ? `You are working for the client ${client.title} (${client.name}). Everything on this card is for ${client.title} only: you see only its brief, connections and cards, and other clients' data is refused.\nClient brief, as the owner wrote it:\n${client.brief || '(empty)'}\nConnections for ${client.title}: ${[...apps.map((app) => `${app.name} (${app.accountEmail ?? app.accountName}) connectionId ${app.connectionId}`), ...servers.map((server) => `${server.name} (${server.accountName}) MCP server`)].join('; ') || 'none'}.\nYour saved browser profiles for ${client.title}: ${profiles.map((app) => `${app.accountName ?? app.name} connectionId ${app.connectionId}`).join('; ') || 'none'}. Open one with browser_session use; make one with browser_session connect, sign in with sign_in, then save it, and later cards of yours for ${client.title} stay signed in.`
     : `This card has ${card.client ? `the client ${card.client}, which has no valid config in agents/clients` : 'no client'}, so it can use no connections. Close it with one question asking the owner to fix the client config or restart the card for a client.`;
+  const taboolaInspection =
+    client?.name === 'rkmd'
+      ? process.env.NOD_TABOOLA_INSPECTION_URLS?.split(/\s+/).filter(Boolean)
+      : undefined;
+  const inspectionGuide = taboolaInspection?.length
+    ? `\nFor owner-requested RKMD Taboola inspection, use Krowdit Desktop's desktop_browser_open with the relevant exact configured address, then read the page: ${taboolaInspection.join(' ')}. The settings address opens the existing campaign without changing it. Use it instead of clicking Edit. If navigation is blocked, report the actual blocker and, if the task tab is still available, leave it open. Avoid retrying an uncertain action.`
+    : '';
   return {
     agent: {
       ...input.agent,
-      instructions: `${input.agent.instructions}\n\n${brief}`,
+      instructions: `${input.agent.instructions}\n\n${brief}${inspectionGuide}`,
       wall: { client: card.client ?? '', refuse },
     },
     connectedApps: [...apps, ...profiles],
