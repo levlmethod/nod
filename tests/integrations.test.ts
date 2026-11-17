@@ -8397,6 +8397,89 @@ test(
     );
     await discovered.finishDesktopTurn(turn);
     assert.equal(received.length, 2);
+
+    await pool.query(
+      `CREATE TABLE approvals (owner_id text, thread_id uuid, turn_id uuid, execution_turn_id uuid, status text, action text, args jsonb)`,
+    );
+    const pendingTurn = { threadId: randomUUID(), turnId: randomUUID() };
+    const nextTurn = { threadId: pendingTurn.threadId, turnId: randomUUID() };
+    await discovered.execute('CONNECTED_MCP_CALL', args, pendingTurn);
+    const upload = {
+      connectionId,
+      pathId,
+      tool: 'desktop_browser_upload',
+      input: { name: 'sample.txt', selector: '#file', url: 'https://example.com/' },
+    };
+    await pool.query('INSERT INTO approvals VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+      'owner',
+      pendingTurn.threadId,
+      pendingTurn.turnId,
+      null,
+      'pending',
+      'CONNECTED_MCP_CALL',
+      JSON.stringify(upload),
+    ]);
+    await discovered.finishDesktopTurn(pendingTurn);
+    assert.equal(received.length, 3);
+    await pool.query('UPDATE approvals SET status=$1, execution_turn_id=$2', [
+      'executing',
+      nextTurn.turnId,
+    ]);
+    await discovered.execute(
+      'CONNECTED_MCP_CALL',
+      { ...upload, input: { ...upload.input, name: 'other.txt' } },
+      nextTurn,
+    );
+    const unrelated = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(unrelated.payload, 'base64url').toString()).turnId,
+      nextTurn.turnId,
+    );
+    await discovered.execute('CONNECTED_MCP_CALL', upload, nextTurn);
+    const resumed = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(resumed.payload, 'base64url').toString()).turnId,
+      pendingTurn.turnId,
+    );
+    await discovered.finishDesktopTurn(nextTurn);
+    const cleaned = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(cleaned.payload, 'base64url').toString()).turnId,
+      pendingTurn.turnId,
+    );
+    assert.equal(
+      JSON.parse(Buffer.from(cleaned.payload, 'base64url').toString()).operation,
+      'close',
+    );
+
+    const declinedTurn = { threadId: randomUUID(), turnId: randomUUID() };
+    const declineReply = { threadId: declinedTurn.threadId, turnId: randomUUID() };
+    await discovered.execute('CONNECTED_MCP_CALL', args, declinedTurn);
+    await pool.query('INSERT INTO approvals VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+      'owner',
+      declinedTurn.threadId,
+      declinedTurn.turnId,
+      null,
+      'pending',
+      'CONNECTED_MCP_CALL',
+      JSON.stringify(upload),
+    ]);
+    await discovered.finishDesktopTurn(declinedTurn);
+    await pool.query('UPDATE approvals SET status=$1, execution_turn_id=$2 WHERE turn_id=$3', [
+      'declined',
+      declineReply.turnId,
+      declinedTurn.turnId,
+    ]);
+    await discovered.finishDesktopTurn(declineReply);
+    const declinedClose = received.at(-1)!.nod_auth as { payload: string };
+    assert.equal(
+      JSON.parse(Buffer.from(declinedClose.payload, 'base64url').toString()).turnId,
+      declinedTurn.turnId,
+    );
+    assert.equal(
+      JSON.parse(Buffer.from(declinedClose.payload, 'base64url').toString()).operation,
+      'close',
+    );
   },
 );
 

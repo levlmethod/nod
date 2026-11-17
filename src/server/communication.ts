@@ -254,6 +254,27 @@ export function createCommunication(options: {
       delete args[key];
       delete details[key];
     }
+    if (
+      proposal.action === 'CONNECTED_MCP_CALL' &&
+      (args.tool === 'desktop_browser_upload' || args.tool === 'desktop_browser_action') &&
+      args.input &&
+      typeof args.input === 'object' &&
+      !Array.isArray(args.input)
+    ) {
+      const input = { ...(args.input as Record<string, unknown>) };
+      if (args.tool === 'desktop_browser_upload' || input.action === 'submit_upload') {
+        delete input.selector;
+        if (typeof input.url === 'string') {
+          const target = new URL(input.url);
+          if (target.protocol !== 'https:' || target.username || target.password)
+            throw new Error('Invalid desktop upload destination.');
+          input.website = target.host;
+          input.page = target.pathname;
+          delete input.url;
+        }
+        args.input = input;
+      }
+    }
     if (proposal.action === 'NOD_browser') {
       delete args.target;
       if (args.command && typeof args.command === 'object' && !Array.isArray(args.command)) {

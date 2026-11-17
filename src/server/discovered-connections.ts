@@ -276,7 +276,13 @@ export async function createDiscoveredConnections(
   },
 ) {
   const owner = options.ownerId;
-  const desktopTurns = new Map<string, { connectionId: string; pathId: string }>();
+  const desktopTurns = new Map<
+    string,
+    { connectionId: string; pathId: string; leaseTurnId: string }
+  >();
+  async function hasApprovals() {
+    return Boolean((await pool.query("SELECT to_regclass('approvals') AS name")).rows[0]?.name);
+  }
   function connection(path: AccessPath): AnalyticsConnection {
     return {
       connection_method: path.kind,
@@ -1429,15 +1435,38 @@ export async function createDiscoveredConnections(
             if (row.service === 'krowdit' && call.tool.startsWith('desktop_browser_')) {
               if (!options.desktopBrowser || !turn)
                 throw error('Desktop browser bridge is not configured for this task.', 503);
+              let lease = desktopTurns.get(turn.turnId);
+              if (!lease && call.tool !== 'desktop_browser_open' && (await hasApprovals())) {
+                const approval = (
+                  await pool.query(
+                    `SELECT turn_id FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status='executing' AND action='CONNECTED_MCP_CALL' AND args=$4::jsonb LIMIT 1`,
+                    [owner, turn.threadId, turn.turnId, JSON.stringify(args)],
+                  )
+                ).rows[0];
+                const previous = approval && desktopTurns.get(approval.turn_id);
+                if (
+                  previous &&
+                  previous.connectionId === row.id &&
+                  previous.pathId === call.path.id
+                ) {
+                  desktopTurns.delete(approval.turn_id);
+                  desktopTurns.set(turn.turnId, previous);
+                  lease = previous;
+                }
+              }
               input = await desktopBrowserCall(options.desktopBrowser, {
                 service: row.service,
                 endpoint: call.path.endpoint,
                 tool: call.tool,
                 input,
-                turnId: turn.turnId,
+                turnId: lease?.leaseTurnId ?? turn.turnId,
               });
               if (call.tool === 'desktop_browser_open')
-                desktopTurns.set(turn.turnId, { connectionId: row.id, pathId: call.path.id });
+                desktopTurns.set(turn.turnId, {
+                  connectionId: row.id,
+                  pathId: call.path.id,
+                  leaseTurnId: turn.turnId,
+                });
             }
             result = await via(call.path).transport.callTool(
               call.path.endpoint,
@@ -1614,13 +1643,45 @@ export async function createDiscoveredConnections(
     },
     execute,
     finishDesktopTurn: async (turn: TurnRef) => {
-      const target = desktopTurns.get(turn.turnId);
+      let target = desktopTurns.get(turn.turnId);
+      if (!target && (await hasApprovals())) {
+        const result = await pool.query(
+          `SELECT turn_id,args FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status IN ('declined','expired','uncertain') AND action='CONNECTED_MCP_CALL' LIMIT 1`,
+          [owner, turn.threadId, turn.turnId],
+        );
+        const approval = result.rows[0];
+        const previous = approval && desktopTurns.get(approval.turn_id);
+        if (
+          previous &&
+          approval.args?.connectionId === previous.connectionId &&
+          approval.args?.pathId === previous.pathId &&
+          (approval.args?.tool === 'desktop_browser_upload' ||
+            (approval.args?.tool === 'desktop_browser_action' &&
+              approval.args?.input?.action === 'submit_upload'))
+        ) {
+          desktopTurns.delete(approval.turn_id);
+          desktopTurns.set(turn.turnId, previous);
+          target = previous;
+        }
+      }
       if (!target) return;
+      if (await hasApprovals()) {
+        const pending = await pool.query(
+          `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action='CONNECTED_MCP_CALL' AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND (args->>'tool'='desktop_browser_upload' OR (args->>'tool'='desktop_browser_action' AND args->'input'->>'action'='submit_upload')) LIMIT 1`,
+          [owner, turn.threadId, turn.turnId, target.connectionId, target.pathId],
+        );
+        if (pending.rowCount) return;
+      }
       desktopTurns.delete(turn.turnId);
       await execute(
         'CONNECTED_MCP_CALL',
-        { ...target, tool: 'desktop_browser_close', input: {} },
-        turn,
+        {
+          connectionId: target.connectionId,
+          pathId: target.pathId,
+          tool: 'desktop_browser_close',
+          input: {},
+        },
+        { ...turn, turnId: target.leaseTurnId },
         AbortSignal.timeout(5000),
       );
     },

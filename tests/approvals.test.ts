@@ -4323,3 +4323,30 @@ test(
     }
   },
 );
+
+test('desktop upload confirmation presents the destination and file without browser selectors', async () => {
+  const communication = createCommunication({
+    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
+    ownerId: 'synthetic-owner',
+    review: async (_instructions, input) => {
+      const request = input as Record<string, any>;
+      const info = request.data.args.input;
+      assert.equal(info.name, 'sample.txt');
+      assert.equal(info.selector, undefined);
+      assert.equal(info.url, undefined);
+      assert.equal(info.website, 'example.test');
+      assert.equal(info.page, '/upload');
+      return request.purpose === 'confirmation_review'
+        ? { valid: true }
+        : { text: 'Attach sample.txt on example.test at /upload?', action: 'Attach file' };
+    },
+  });
+  await communication.describe({
+    turn: { threadId: 'thread', turnId: 'turn' },
+    action: 'CONNECTED_MCP_CALL',
+    args: {
+      tool: 'desktop_browser_upload',
+      input: { name: 'sample.txt', selector: '#file', url: 'https://example.test/upload' },
+    },
+  });
+});
