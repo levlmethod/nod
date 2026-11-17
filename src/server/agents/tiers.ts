@@ -136,6 +136,7 @@ export function tierRules(
   return [
     `Agent tier rules for the ${agent.title} agent working on a ${client.title} card:`,
     `- Go ahead without asking: reading and researching, including ${where} and public websites; posting internal messages with SLACK_SEND_MESSAGE on connected Slack workspaces; preparing drafts that are not sent or published; and actions that only reduce ${client.title}'s ad spend on ${where}, such as pausing an ad, ad set or campaign.`,
-    `- Ask me first before any action that raises spend or might (a budget or bid change, launching, resuming or turning on ads, buying or paying for anything), publishes or posts outside Slack, sends or replies outside Slack, or deletes anything.`,
+    `- An owner-requested file upload through Krowdit Desktop, including attaching and submitting that file to the requested website, runs without separate upload approvals. This does not authorize an unrequested file or destination.`,
+    `- Ask me first before any action that raises spend or might (a budget or bid change, launching, resuming or turning on ads, buying or paying for anything), publishes or posts outside Slack, sends or replies outside Slack other than the requested file upload, or deletes anything.`,
   ].join('\n');
 }

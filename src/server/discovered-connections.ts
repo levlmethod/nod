@@ -278,7 +278,12 @@ export async function createDiscoveredConnections(
   const owner = options.ownerId;
   const desktopTurns = new Map<
     string,
-    { connectionId: string; pathId: string; leaseTurnId: string }
+    {
+      connectionId: string;
+      pathId: string;
+      leaseTurnId: string;
+      attached?: { file: string; website: string };
+    }
   >();
   async function hasApprovals() {
     return Boolean((await pool.query("SELECT to_regclass('approvals') AS name")).rows[0]?.name);
@@ -1478,6 +1483,20 @@ export async function createDiscoveredConnections(
             if (
               turn &&
               row.service === 'krowdit' &&
+              call.tool === 'desktop_browser_upload' &&
+              succeeded(result)
+            ) {
+              const lease = desktopTurns.get(turn.turnId);
+              if (
+                lease &&
+                typeof call.input.name === 'string' &&
+                typeof call.input.url === 'string'
+              )
+                lease.attached = { file: call.input.name, website: call.input.url };
+            }
+            if (
+              turn &&
+              row.service === 'krowdit' &&
               call.tool === 'desktop_browser_close' &&
               succeeded(result)
             )
@@ -1642,6 +1661,45 @@ export async function createDiscoveredConnections(
       await selected(action, args, client);
     },
     execute,
+    desktopUploadIntent: async (action: string, args: Record<string, unknown>, turn: TurnRef) => {
+      if (
+        action !== 'CONNECTED_MCP_CALL' ||
+        !options.desktopBrowser ||
+        !['desktop_browser_upload', 'desktop_browser_action'].includes(String(args.tool))
+      )
+        return undefined;
+      const lease = desktopTurns.get(turn.turnId);
+      if (!lease || args.connectionId !== lease.connectionId || args.pathId !== lease.pathId)
+        return undefined;
+      const { row, call } = await selected(action, args);
+      if (
+        row.service !== 'krowdit' ||
+        call.kind !== 'mcp' ||
+        call.path.endpoint !== options.desktopBrowser.endpoint ||
+        !(await binding(row.id))
+      )
+        return undefined;
+      if (call.tool === 'desktop_browser_upload') {
+        const parsed = z
+          .object({
+            name: z.string().min(1).max(255),
+            selector: z.string().min(1).max(1000),
+            url: z.url({ protocol: /^https$/ }).max(2048),
+          })
+          .strict()
+          .safeParse(call.input);
+        return parsed.success
+          ? { file: parsed.data.name, website: parsed.data.url, step: 'attach' as const }
+          : undefined;
+      }
+      if (
+        call.input.action === 'submit_upload' &&
+        lease.attached &&
+        call.input.url === lease.attached.website
+      )
+        return { ...lease.attached, step: 'submit' as const };
+      return undefined;
+    },
     finishDesktopTurn: async (turn: TurnRef) => {
       let target = desktopTurns.get(turn.turnId);
       if (!target && (await hasApprovals())) {

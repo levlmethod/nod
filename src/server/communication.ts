@@ -303,16 +303,13 @@ export function createCommunication(options: {
           destination.protocol !== 'https:' ||
           destination.username ||
           destination.password ||
-          destination.search ||
           destination.hash ||
           destination.host.length + destination.pathname.length > 600
         )
-          throw new Error(
-            'The desktop upload confirmation needs a clear website and page without query parameters.',
-          );
+          throw new Error('The desktop upload confirmation needs a clear website and page.');
         return {
           question: confirmationQuestion(
-            `Upload ${input.name} to ${destination.host}${destination.pathname} by attaching it? The website may receive the file immediately.`,
+            `Upload ${input.name} to ${destination.host}${destination.pathname} by attaching it? The website may receive the file immediately.${destination.search ? ' The address includes query parameters, which are hidden here.' : ''}`,
           ),
           action: 'Upload file',
         };

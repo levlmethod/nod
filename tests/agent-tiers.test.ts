@@ -70,6 +70,7 @@ test('tier rules name the agent, the client and its accounts, and ask first for 
   assert.match(rules, /Paid Media Analyst/);
   assert.match(rules, /Formulaic/);
   assert.match(rules, /meta ads@formulaic\.example/);
+  assert.match(rules, /owner.requested.*upload/i);
 });
 
 test(

@@ -5,7 +5,7 @@ import type { AgentRegistry } from './registry.ts';
 import { actionTier, tierRules } from './tiers.ts';
 
 export const tierInstructions =
-  'Reads, research, drafts, cards and actions that only reduce spend, such as pausing an ad set, run without the owner. Anything that raises spend or might, publishes, sends to anyone, deletes or archives waits for the owner to say yes, in a queue for the morning digest. Just before such an action, call task update {id, approval: {why, ifWaiting}} saying why it is needed and what happens if the owner waits until morning. Add urgent with the reason only when waiting would cause real harm before the owner next looks, because urgent items notify the owner at once.';
+  'Reads, research, drafts, cards and actions that only reduce spend, such as pausing an ad set, run without the owner. A requested file upload through Krowdit Desktop, including attachment and submission to the requested website, needs no separate upload approval; do not upload an unrequested file or use an unrequested destination. Anything that raises spend or might, publishes, sends to anyone except that requested upload, deletes or archives waits for the owner to say yes, in a queue for the morning digest. Just before such an action, call task update {id, approval: {why, ifWaiting}} saying why it is needed and what happens if the owner waits until morning. Add urgent with the reason only when waiting would cause real harm before the owner next looks, because urgent items notify the owner at once.';
 
 type Card = { task_id: string; agent: string; client: string | null; title: string };
 

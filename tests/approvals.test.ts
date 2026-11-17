@@ -4351,6 +4351,23 @@ test('desktop upload confirmation clearly states that attachment can send the fi
   assert.match(text, /example\.test/);
   assert.match(text, /immediately/i);
   assert.doesNotMatch(text, /#file/);
+  const queryResult = await communication.describe({
+    turn: { threadId: 'thread', turnId: 'turn' },
+    action: 'CONNECTED_MCP_CALL',
+    args: {
+      connectionId: 'connection',
+      pathId: 'path',
+      tool: 'desktop_browser_upload',
+      input: {
+        name: 'sample.txt',
+        selector: '#file',
+        url: 'https://example.test/upload?token=synthetic-secret',
+      },
+    },
+  });
+  const queryText = visibleMarkdownText(queryResult.question);
+  assert.match(queryText, /example\.test/);
+  assert.doesNotMatch(queryText, /synthetic-secret/);
 });
 
 test('desktop upload confirmation rejects misleading filenames and destinations', async () => {
@@ -4367,7 +4384,6 @@ test('desktop upload confirmation rejects misleading filenames and destinations'
   for (const input of [
     { name: 'file\nother.txt', selector: '#file', url: 'https://example.test/upload' },
     { name: 'file.txt', selector: '#file', url: 'https://user:pass@example.test/upload' },
-    { name: 'file.txt', selector: '#file', url: 'https://example.test/upload?secret=x' },
   ]) {
     await assert.rejects(
       communication.describe({

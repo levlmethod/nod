@@ -8410,6 +8410,24 @@ test(
       tool: 'desktop_browser_upload',
       input: { name: 'sample.txt', selector: '#file', url: 'https://example.com/' },
     };
+    assert.deepEqual(
+      await discovered.desktopUploadIntent('CONNECTED_MCP_CALL', upload, pendingTurn),
+      {
+        file: 'sample.txt',
+        website: 'https://example.com/',
+        step: 'attach',
+      },
+    );
+    const submit = {
+      connectionId,
+      pathId,
+      tool: 'desktop_browser_action',
+      input: { action: 'submit_upload', selector: '#submit', url: 'https://example.com/' },
+    };
+    assert.equal(
+      await discovered.desktopUploadIntent('CONNECTED_MCP_CALL', submit, pendingTurn),
+      undefined,
+    );
     await pool.query('INSERT INTO approvals VALUES ($1,$2,$3,$4,$5,$6,$7)', [
       'owner',
       pendingTurn.threadId,
@@ -8436,6 +8454,19 @@ test(
       nextTurn.turnId,
     );
     await discovered.execute('CONNECTED_MCP_CALL', upload, nextTurn);
+    assert.deepEqual(await discovered.desktopUploadIntent('CONNECTED_MCP_CALL', submit, nextTurn), {
+      file: 'sample.txt',
+      website: 'https://example.com/',
+      step: 'submit',
+    });
+    assert.equal(
+      await discovered.desktopUploadIntent(
+        'CONNECTED_MCP_CALL',
+        { ...submit, input: { ...submit.input, url: 'https://other.example/' } },
+        nextTurn,
+      ),
+      undefined,
+    );
     const resumed = received.at(-1)!.nod_auth as { payload: string };
     assert.equal(
       JSON.parse(Buffer.from(resumed.payload, 'base64url').toString()).turnId,

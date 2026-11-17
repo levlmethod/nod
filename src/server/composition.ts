@@ -1,3 +1,4 @@
+import { requireUploadOwnerMessage } from './desktop-bridge.ts';
 import { transaction } from './transaction.ts';
 import { mkdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -2785,7 +2786,8 @@ async function initializeApplication(
             keptOut: await localFiles.keepOut(turn, String(args.path ?? ''), client),
           }));
         }
-        const readWork = (await turnOrigin(turn.turnId))?.source === 'user' ? 'read' : 'background';
+        const origin = await turnOrigin(turn.turnId);
+        const readWork = origin?.source === 'user' ? 'read' : 'background';
         if (action === 'SEARCH_TOOLS') {
           await options.admit?.(false);
           const result = await integrations.execute(
@@ -2808,7 +2810,15 @@ async function initializeApplication(
               ? integrations.prepare(ownerId, action, args, turn, options.signal)
               : integrations.prepare(ownerId, action, args);
         const resolved = isLocalFilesAction(action) ? await prepare() : undefined;
-        const verdict = await trust.check(turn, action, resolved ?? args, options.signal);
+        const uploadIntent =
+          origin?.source === 'user'
+            ? await discovered.desktopUploadIntent(action, args, turn)
+            : undefined;
+        const verdict = uploadIntent
+          ? requireUploadOwnerMessage(
+              await trust.check(turn, 'KROWDIT_DESKTOP_UPLOAD', uploadIntent, options.signal),
+            )
+          : await trust.check(turn, action, resolved ?? args, options.signal);
         await options.admit?.(verdict.confirm);
         const prepared = resolved ?? (await prepare());
         const account =

@@ -98,3 +98,22 @@ test('desktop upload submit remains bound to its turn and observed button', asyn
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('desktop upload auto-authorization requires an owner message, not a general rule or read verdict', async () => {
+  const { requireUploadOwnerMessage } = await import('../src/server/desktop-bridge.ts');
+  assert.deepEqual(requireUploadOwnerMessage({ confirm: false, basis: { kind: 'read' } }), {
+    confirm: true,
+    reason: 'unrequested',
+  });
+  assert.deepEqual(
+    requireUploadOwnerMessage({ confirm: false, basis: { kind: 'rule', quote: 'general rule' } }),
+    { confirm: true, reason: 'unrequested' },
+  );
+  const approved = {
+    confirm: false as const,
+    basis: { kind: 'message' as const, messageId: 'owner-message', quote: 'Upload the file' },
+  };
+  assert.deepEqual(requireUploadOwnerMessage(approved), approved);
+  const denied = { confirm: true as const, reason: 'rule' as const };
+  assert.deepEqual(requireUploadOwnerMessage(denied), denied);
+});

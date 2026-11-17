@@ -1,3 +1,5 @@
+import type { TrustBasis } from './trust-basis.ts';
+import type { TrustReason } from './trust.ts';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -77,5 +79,20 @@ export async function desktopBrowserCall(
   return {
     ...parsed.data,
     nod_auth: { payload, signature: createHmac('sha256', key).update(payload).digest('hex') },
+  };
+}
+
+export function requireUploadOwnerMessage(
+  verdict:
+    | { confirm: false; basis: TrustBasis; chatRevision?: string }
+    | { confirm: true; reason: TrustReason; chatRevision?: string },
+):
+  | { confirm: false; basis: TrustBasis; chatRevision?: string }
+  | { confirm: true; reason: TrustReason; chatRevision?: string } {
+  if (verdict.confirm || verdict.basis.kind === 'message') return verdict;
+  return {
+    confirm: true,
+    reason: 'unrequested',
+    ...(verdict.chatRevision ? { chatRevision: verdict.chatRevision } : {}),
   };
 }
