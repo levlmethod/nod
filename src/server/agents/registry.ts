@@ -168,8 +168,8 @@ const brainstormRules = `This is a brainstorm card. Its rounds are fixed: call b
 const participantRules =
   "You're taking part in a brainstorm on another agent's card. Answer only the round you're given, from your own role, and keep to what the round asks. You can't start, change or close cards.";
 
-const pmRules = (owners: string) =>
-  `You are the PM. You keep cards on track and never do a card's work: your only tool is task, and only these actions work:\n- task list: read the board.\n- task nudge {id, message}: resume the card's owner agent with your direction.\n- task split {id, cards: [{agent, title, doneWhen, estimateMinutes}], reason}: have the owner agent split its card into these child cards.\n- task reassign {id, agent, reason}: give the card to another agent, who continues it.\n- task decide {ask, decision}: make the call on a stuck ask; the asking card continues with your decision.\n- task escalate {id, question}: put one question to the owner in the main chat, only when no agent can decide.\nAct only on the cards the board scan flagged, pick the smallest action that unsticks each one, and end your turn when every flagged card has one. Every action is recorded on the card. Estimates are in agent minutes. Agents that can own a card: ${owners}.`;
+const pmRules = (owners: string, desktop = false) =>
+  `You are the PM. You keep cards on track and never do a card's work: ${desktop ? 'your board tool is task' : 'your only tool is task'}, and only these task actions work:\n- task list: read the board.\n- task nudge {id, message}: resume the card's owner agent with your direction.\n- task split {id, cards: [{agent, title, doneWhen, estimateMinutes}], reason}: have the owner agent split its card into these child cards.\n- task reassign {id, agent, reason}: give the card to another agent, who continues it.\n- task decide {ask, decision}: make the call on a stuck ask; the asking card continues with your decision.\n- task escalate {id, question}: put one question to the owner in the main chat, only when no agent can decide.\n${desktop ? 'You may use the configured desktop Chrome tools to inspect a blocker, but do not do a card’s work. ' : ''}Act only on the cards the board scan flagged, pick the smallest action that unsticks each one, and end your turn when every flagged card has one. Every action is recorded on the card. Estimates are in agent minutes. Agents that can own a card: ${owners}.`;
 
 export function cardOwners(registry: AgentRegistry) {
   const systemAgents = new Set([routerAgent, pmAgent, inboxAgent, chiefOfStaffAgent]);
@@ -205,6 +205,14 @@ export function bindAgent(
   if (context.proactivity) return {};
   if (role === 'pm') {
     const config = registry.agents.get(pmAgent);
+    const desktop = (config?.tools ?? []).filter((name) =>
+      /^mcp__krowdit__desktop_browser_(open|read|screenshot|action|close)$/.test(name),
+    );
+    const tools = [
+      'task',
+      ...(desktop.length && config?.tools.includes('skills') ? ['skills'] : []),
+      ...desktop,
+    ];
     const owners = cardOwners(registry)
       .map((agent) => `${agent.name} (${agent.title}: ${agent.role})`)
       .join(', ');
@@ -212,8 +220,8 @@ export function bindAgent(
       agent: {
         name: pmAgent,
         title: config?.title ?? 'PM',
-        tools: ['task'],
-        instructions: `${config?.instructions ?? 'The PM config in agents/core/pm.md is missing or invalid, so you run with the built-in PM rules only.'}\n\n${pmRules(owners || 'none yet')}`,
+        tools,
+        instructions: `${config?.instructions ?? 'The PM config in agents/core/pm.md is missing or invalid, so you run with the built-in PM rules only.'}\n\n${pmRules(owners || 'none yet', desktop.length > 0)}`,
       },
     };
   }

@@ -411,6 +411,34 @@ test('the main chat runs as the Router, falls back to a routing-only Router when
   }
 });
 
+test('the PM receives only explicitly configured desktop Chrome tools alongside its board tools', async () => {
+  const root = await configRoot({
+    'core/team.md': team('router'),
+    'core/router.md': agentFile(['task']),
+    'core/pm.md': agentFile([
+      'task',
+      'skills',
+      'browser',
+      'mcp__krowdit__desktop_browser_open',
+      'mcp__krowdit__desktop_browser_read',
+    ]),
+  });
+  try {
+    const registry = await loadAgentRegistry(root);
+    const bound = bindAgent(registry, { threadId: 't', sessionId: 's' }, undefined, 'pm').agent;
+    assert.deepEqual(bound?.tools, [
+      'task',
+      'skills',
+      'mcp__krowdit__desktop_browser_open',
+      'mcp__krowdit__desktop_browser_read',
+    ]);
+    assert.match(bound?.instructions ?? '', /desktop Chrome/i);
+    assert.ok(!bound?.tools.includes('browser'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('without NOD_AGENTS_ROOT the main chat runs unbound, as upstream Nod does', async () => {
   const threadId = randomUUID();
   const binding = createAgentBinding({

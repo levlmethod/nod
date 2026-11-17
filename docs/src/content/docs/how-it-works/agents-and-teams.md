@@ -107,7 +107,7 @@ A skill name that matches neither, or a skill file that can't be read, rejects t
 
 ## The Router
 
-The main chat runs as the `router` agent from the `core` team. Its session gets only the tools listed in `router.md`, and a call to any other tool is refused with a reason, and it opens without the workspace, web search or codemode tools, so it can't browse, read apps or run commands. It turns each request into a task for the agent that owns the work, answers status questions from the task ledger and asks the owner only when the client or goal is unclear. Its instructions are added to the end of the system prompt.
+The main chat runs as the `router` agent from the `core` team. Its session gets only the tools listed in `router.md`, and a call to any other tool is refused with a reason. It opens without the workspace, web search or codemode tools; an operator can list the Krowdit desktop Chrome tools if the Router needs to inspect a page while routing. It turns each request into a task for the agent that owns the work, answers status questions from the task ledger and asks the owner only when the client or goal is unclear. Its instructions are added to the end of the system prompt.
 
 The Router sees every agent except itself, grouped by team with each team's `routing` description and each agent's `role`, and picks the one agent that owns the work. It must start each card with `agent` set to that agent's name, `client` set to the client the work is for and `estimateMinutes`, the agent minutes the work should take, and may set `cardType`. Clients and the wall around each card are described in [Clients and walls](/how-it-works/clients-and-walls/). A card started without them, or for the Router itself or an unknown agent, is refused with the reason and the list of agents.
 
@@ -162,7 +162,7 @@ Every 30 minutes, while agents are on, code scans every open card without a mode
 
 Each flag is recorded in the card's activity and isn't raised again until the problem gets worse or comes back, unless the PM turn it was sent to failed or was stopped before the PM acted on the card, in which case the next scan raises it again. When nothing new is flagged, nothing else happens. Otherwise one PM turn starts in its own background session, with the flagged cards, their flags and their asks. A new PM turn doesn't start while the last one is still queued or running.
 
-The PM runs as the `pm` agent from `agents/core/pm.md`. Whatever its config lists, its only tool is `task`, and in its session only `task list` and these actions work, each only on a card its board check flagged:
+The PM runs as the `pm` agent from `agents/core/pm.md`. Its board tool is `task`; it can also use explicitly listed Krowdit desktop Chrome tools and `skills` to inspect a blocker. Other configured tools are not granted. In its session only `task list` and these actions work, each only on a card its board check flagged:
 
 | Action                                                                   | What it does                                                                                                                    |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
