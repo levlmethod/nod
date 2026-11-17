@@ -4324,24 +4324,14 @@ test(
   },
 );
 
-test('desktop upload confirmation presents the destination and file without browser selectors', async () => {
+test('desktop upload confirmation clearly states that attachment can send the file', async () => {
   const communication = createCommunication({
     pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
     ownerId: 'synthetic-owner',
-    review: async (_instructions, input) => {
-      const request = input as Record<string, any>;
-      const info = request.data.args.input;
-      assert.equal(info.name, 'sample.txt');
-      assert.equal(info.selector, undefined);
-      assert.equal(info.url, undefined);
-      assert.equal(info.website, 'example.test');
-      assert.equal(info.page, '/upload');
-      return request.purpose === 'confirmation_review'
-        ? { valid: true }
-        : { text: 'Attach sample.txt on example.test at /upload?', action: 'Attach file' };
-    },
+    review: async () =>
+      assert.fail('A file upload confirmation uses exact validated action details.'),
   });
-  await communication.describe({
+  const result = await communication.describe({
     turn: { threadId: 'thread', turnId: 'turn' },
     action: 'CONNECTED_MCP_CALL',
     args: {
@@ -4349,4 +4339,31 @@ test('desktop upload confirmation presents the destination and file without brow
       input: { name: 'sample.txt', selector: '#file', url: 'https://example.test/upload' },
     },
   });
+  const text = visibleMarkdownText(result.question);
+  assert.match(text, /sample\.txt/);
+  assert.match(text, /example\.test/);
+  assert.match(text, /immediately/i);
+  assert.doesNotMatch(text, /#file/);
+});
+
+test('desktop upload confirmation rejects misleading filenames and destinations', async () => {
+  const communication = createCommunication({
+    pool: { query: async () => ({ rows: [] }) } as unknown as pg.Pool,
+    ownerId: 'synthetic-owner',
+    review: async () => assert.fail('Invalid upload details must not be presented.'),
+  });
+  for (const input of [
+    { name: 'file\nother.txt', selector: '#file', url: 'https://example.test/upload' },
+    { name: 'file.txt', selector: '#file', url: 'https://user:pass@example.test/upload' },
+    { name: 'file.txt', selector: '#file', url: 'https://example.test/upload?secret=x' },
+  ]) {
+    await assert.rejects(
+      communication.describe({
+        turn: { threadId: 'thread', turnId: 'turn' },
+        action: 'CONNECTED_MCP_CALL',
+        args: { tool: 'desktop_browser_upload', input },
+      }),
+      /desktop upload confirmation/i,
+    );
+  }
 });

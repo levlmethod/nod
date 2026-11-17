@@ -262,7 +262,38 @@ export function createCommunication(options: {
       !Array.isArray(args.input)
     ) {
       const input = { ...(args.input as Record<string, unknown>) };
-      if (args.tool === 'desktop_browser_upload' || input.action === 'submit_upload') {
+      if (args.tool === 'desktop_browser_upload') {
+        if (
+          typeof input.name !== 'string' ||
+          !input.name ||
+          input.name.length > 255 ||
+          /[\x00-\x1f\x7f/\\]/u.test(input.name) ||
+          confirmationText(input.name) !== input.name ||
+          typeof input.url !== 'string'
+        )
+          throw new Error(
+            'The desktop upload confirmation is missing a safe file name or destination.',
+          );
+        const destination = new URL(input.url);
+        if (
+          destination.protocol !== 'https:' ||
+          destination.username ||
+          destination.password ||
+          destination.search ||
+          destination.hash ||
+          destination.host.length + destination.pathname.length > 600
+        )
+          throw new Error(
+            'The desktop upload confirmation needs a clear website and page without query parameters.',
+          );
+        return {
+          question: confirmationQuestion(
+            `Upload ${input.name} to ${destination.host}${destination.pathname} by attaching it? The website may receive the file immediately.`,
+          ),
+          action: 'Upload file',
+        };
+      }
+      if (input.action === 'submit_upload') {
         delete input.selector;
         if (typeof input.url === 'string') {
           const target = new URL(input.url);
