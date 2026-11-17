@@ -2354,7 +2354,10 @@ async function initializeApplication(
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
       accountProfile,
       connectedApps: integrations.connectedApps,
-      mcpServers: discovered.servers,
+      mcpServers: async () => [
+        ...(await discovered.servers()),
+        ...(await taboola.preparationServers()),
+      ],
       memoryContext: memory.context,
       recall: personal.recall,
       learnedSkills: learnedSkills.index,
@@ -2792,6 +2795,53 @@ async function initializeApplication(
           }));
         }
         const origin = await turnOrigin(turn.turnId);
+        if (action === 'CONNECTED_MCP_CALL' && args.tool === 'prepare_paused_campaign') {
+          const card =
+            origin?.source === 'user' && origin.taskId
+              ? (
+                  await pool.query(
+                    "SELECT 1 FROM agent_cards WHERE task_id=$1 AND owner_id=$2 AND client='rkmd' AND agent='paid-media-analyst'",
+                    [origin.taskId, ownerId],
+                  )
+                ).rowCount
+              : 0;
+          if (
+            !card ||
+            typeof args.connectionId !== 'string' ||
+            args.pathId !== args.connectionId ||
+            !args.input ||
+            typeof args.input !== 'object' ||
+            Array.isArray(args.input)
+          )
+            throw new Error(
+              'Paused campaign preparation is available only on an owner-started RKMD Paid Media Analyst card.',
+            );
+          const connectionId = args.connectionId;
+          const input = args.input as Record<string, unknown>;
+          const accounts =
+            (await agents.registry())?.clients
+              .get('rkmd')
+              ?.connections?.filter((connection) => connection.service === 'taboola')
+              .map((connection) => connection.account) ?? [];
+          const verdict = await trust.check(
+            turn,
+            'TABOOLA_PREPARE_PAUSED_CAMPAIGN',
+            input,
+            options.signal,
+          );
+          if (verdict.confirm)
+            throw new Error(
+              'The current owner request does not authorize this paused campaign setup. No campaign was created.',
+            );
+          await options.admit?.(false);
+          return withTurnLock(turn.turnId, async (client) => {
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [
+              'taboola-paused:' + connectionId,
+            ]);
+            options.signal?.throwIfAborted();
+            return taboola.prepare(connectionId, accounts, input, options.signal);
+          });
+        }
         const readWork = origin?.source === 'user' ? 'read' : 'background';
         if (action === 'SEARCH_TOOLS') {
           await options.admit?.(false);

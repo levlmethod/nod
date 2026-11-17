@@ -2,6 +2,8 @@ import { ownerInstructionPolicy } from './owner-instructions.ts';
 
 export const jevPolicy = {
   policy: {
+    pausedTaboola:
+      'TABOOLA_PREPARE_PAUSED_CAMPAIGN uses a dedicated operation that creates with delivery disabled, verifies the campaign is paused, and assigns ads only to that campaign. An owner request to create the campaign authorizes these private preparation steps within their terms. Activation is separate.',
     desktopInspection:
       'KROWDIT_DESKTOP_TABOOLA_INSPECT only navigates to a preconfigured RKMD Taboola report or campaign settings page. Treat it as a read, subject to owner and task restrictions.',
     desktopUpload:

@@ -90,6 +90,8 @@ const amount = (value: unknown) =>
 
 export function actionTier(action: string, args: Record<string, unknown>): ActionTier | undefined {
   if (action.startsWith('NOD_')) return undefined;
+  if (action === 'TABOOLA_PREPARE_PAUSED_CAMPAIGN')
+    return { tier: 1, reason: 'It only creates a paused campaign that cannot deliver ads.' };
   if (action === 'SLACK_SEND_MESSAGE')
     return { tier: 1, reason: 'It posts an internal Slack message.' };
   const entries = Object.entries(args);

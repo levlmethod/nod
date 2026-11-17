@@ -664,6 +664,54 @@ test('the Taboola connection offers only reads and sends the API nothing but GET
   );
 });
 
+test('Taboola preparation creates a paused A/B campaign and adds exactly three creatives', async () => {
+  const { taboolaSource } = await import('../src/server/agents/taboola.ts');
+  const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let paused = true;
+  const source = taboolaSource(
+    { clientId: 'synthetic-client', clientSecret: taboolaSecret, accountId: taboolaAccount },
+    {
+      fetch: async (input, init) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith('/oauth/token'))
+          return Response.json({ access_token: 'fixture-token' });
+        if (init?.method === 'POST') {
+          const body = JSON.parse(String(init.body));
+          writes.push({ path: url.pathname, body });
+          return Response.json({ id: String(writes.length) });
+        }
+        return Response.json({
+          id: '1',
+          is_active: !paused,
+          status: paused ? 'PAUSED' : 'RUNNING',
+          traffic_allocation_mode: 'EVEN',
+          spending_limit_model: 'ENTIRE',
+          spending_limit: 180,
+        });
+      },
+    },
+  );
+  const input = {
+    name: 'Test campaign',
+    brandingText: 'Fixture',
+    cpc: 0.25,
+    lifetimeBudget: 180,
+    creativeIds: ['11', '12', '13'],
+  };
+  await assert.rejects(source.prepareCampaign({ ...input, is_active: true }));
+  assert.equal(writes.length, 0);
+  await source.prepareCampaign(input);
+  assert.equal(writes[0]?.body.is_active, false);
+  assert.equal(writes[0]?.body.traffic_allocation_mode, 'EVEN');
+  assert.deepEqual(
+    writes.slice(1).map(({ body }) => body),
+    [{ creative_id: '11' }, { creative_id: '12' }, { creative_id: '13' }],
+  );
+  paused = false;
+  await assert.rejects(source.prepareCampaign(input), /could not verify.*paused/i);
+  assert.equal(writes.length, 5);
+});
+
 test('a Taboola failure keeps the status and reason and never shows the secret', async () => {
   const { taboolaSource } = await import('../src/server/agents/taboola.ts');
   const recorded = recordedTaboola(() => []);

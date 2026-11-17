@@ -53,6 +53,30 @@ const summaryInput = z
   .strict();
 
 const noInput = { type: 'object', properties: {}, additionalProperties: false };
+const taboolaId = z.string().regex(/^\d{1,20}$/);
+const preparationInput = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    brandingText: z.string().trim().min(1).max(75),
+    cpc: z.number().positive().max(200),
+    lifetimeBudget: z.number().positive().max(200),
+    startDate: z.iso.date().optional(),
+    endDate: z.iso.date().optional(),
+    creativeIds: z
+      .tuple([taboolaId, taboolaId, taboolaId])
+      .refine(
+        (ids) => new Set(ids).size === ids.length,
+        'Choose three different Creative Library IDs.',
+      ),
+  })
+  .strict();
+
+export const taboolaPreparationTool: DiscoveredTool = {
+  name: 'prepare_paused_campaign',
+  description:
+    'Create a new paused RKMD campaign with A/B Testing and assign three existing Creative Library ads. Delivery stays disabled. Check Taboola before retrying if the result is uncertain.',
+  inputSchema: z.toJSONSchema(preparationInput),
+};
 
 export const taboolaTools: DiscoveredTool[] = [
   {
@@ -182,6 +206,99 @@ export function taboolaSource(
     return (await response.json()) as Record<string, unknown>;
   }
 
+  async function prepareCampaign(raw: Record<string, unknown>, signal?: AbortSignal) {
+    const input = preparationInput.parse(raw);
+    if (input.startDate && input.endDate && input.endDate <= input.startDate)
+      throw failed('The campaign end date must come after its start date.', 400);
+    async function write(path: string, body: Record<string, unknown>, operation: string) {
+      signal?.throwIfAborted();
+      const authorization = await authorize();
+      signal?.throwIfAborted();
+      const response = await send(new URL('/backstage/api/1.0/' + path, origin), {
+        method: 'POST',
+        redirect: 'error',
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
+        headers: { authorization: 'Bearer ' + authorization, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).catch(() => {
+        throw failed(
+          'Taboola did not confirm ' + operation + '. Check Taboola before retrying.',
+          502,
+        );
+      });
+      if (!response.ok) return failure(response, operation);
+      return z.object({ id: taboolaId }).parse(await response.json());
+    }
+    const existing = await read(account + '/campaigns');
+    if (Array.isArray(existing.results) && existing.results.some((row) => row?.name === input.name))
+      throw failed(
+        'A campaign with this name already exists. Check it in Taboola before trying again.',
+        409,
+      );
+    const created = await write(
+      account + '/campaigns/',
+      {
+        name: input.name,
+        branding_text: input.brandingText,
+        cpc: input.cpc,
+        spending_limit: input.lifetimeBudget,
+        spending_limit_model: 'ENTIRE',
+        marketing_objective: 'DRIVE_WEBSITE_TRAFFIC',
+        traffic_allocation_mode: 'EVEN',
+        is_active: false,
+        ...(input.startDate ? { start_date: input.startDate } : {}),
+        ...(input.endDate ? { end_date: input.endDate } : {}),
+      },
+      'paused campaign creation',
+    );
+    const campaignPath = account + '/campaigns/' + created.id;
+    const assigned: Array<{ creativeId: string; adId: string }> = [];
+    async function readPaused() {
+      const campaign = await read(campaignPath);
+      if (campaign.is_active !== false || campaign.status !== 'PAUSED')
+        throw failed('Could not verify the campaign is paused.', 409);
+      if (
+        campaign.traffic_allocation_mode !== 'EVEN' ||
+        campaign.spending_limit_model !== 'ENTIRE' ||
+        campaign.spending_limit !== input.lifetimeBudget
+      )
+        throw failed('Could not verify the A/B setting and lifetime budget.', 409);
+      return campaign;
+    }
+    try {
+      for (const creativeId of input.creativeIds) {
+        await readPaused();
+        const ad = await write(
+          campaignPath + '/items',
+          { creative_id: creativeId },
+          'creative assignment',
+        );
+        assigned.push({ creativeId, adId: ad.id });
+      }
+      const campaign = await readPaused();
+      return result({
+        campaign,
+        assigned,
+        liveDelivery: 'disabled',
+        reviewRequired:
+          'Confirm the three ads, campaign budget, and dates before enabling delivery.',
+      });
+    } catch (error) {
+      throw failed(
+        'Campaign ' +
+          created.id +
+          ' was created. Confirmed assignments: ' +
+          assigned.length +
+          ' of three. ' +
+          hide((error as Error).message) +
+          ' Check the existing campaign before retrying.',
+        502,
+      );
+    }
+  }
+
   async function allowed() {
     const body = await read('users/current/allowed-accounts');
     const accounts = Array.isArray(body.results)
@@ -225,7 +342,7 @@ export function taboolaSource(
     );
   }
 
-  return { call, verify: allowed };
+  return { call, verify: allowed, prepareCampaign };
 }
 
 const connectInput = z
@@ -344,6 +461,28 @@ export function createTaboola(options: {
     return held.source.call(input.tool, input.input);
   }
 
+  async function preparationServers() {
+    return (await servers()).map((server) => ({ ...server, tools: [taboolaPreparationTool] }));
+  }
+
+  async function prepare(
+    connectionId: string,
+    accounts: string[],
+    raw: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const connection = (await rows()).find(
+      (row) => row.id === connectionId && accounts.includes(row.account_id),
+    );
+    if (!connection)
+      throw failed('Connect the RKMD Taboola API account from the Board first.', 404);
+    const grant = await grantVault.read(connection.id);
+    const credentials = connectInput.parse(JSON.parse(grant.value));
+    if (credentials.accountId !== connection.account_id)
+      throw failed('The Taboola account changed. Check the Board connection.', 409);
+    return source(credentials).prepareCampaign(raw, signal);
+  }
+
   function alongside(other: {
     servers: () => Promise<ConnectedMcpServer[]>;
     call: (input: WatcherCall) => Promise<unknown>;
@@ -368,5 +507,16 @@ export function createTaboola(options: {
     });
   }
 
-  return { initialize, list, connect, disconnect, servers, call, alongside, registerRoutes };
+  return {
+    initialize,
+    list,
+    connect,
+    disconnect,
+    servers,
+    call,
+    preparationServers,
+    prepare,
+    alongside,
+    registerRoutes,
+  };
 }
