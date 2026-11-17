@@ -8,6 +8,10 @@ const operations = {
   read: z.object({}).strict(),
   screenshot: z.object({}).strict(),
   close: z.object({}).strict(),
+  files: z.object({}).strict(),
+  upload: z
+    .object({ name: z.string().min(1).max(255), selector: z.string().min(1).max(1000) })
+    .strict(),
   action: z
     .object({
       action: z.enum(['click', 'fill', 'select', 'scroll', 'press']),

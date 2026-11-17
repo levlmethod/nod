@@ -206,7 +206,7 @@ export function bindAgent(
   if (role === 'pm') {
     const config = registry.agents.get(pmAgent);
     const desktop = (config?.tools ?? []).filter((name) =>
-      /^mcp__krowdit__desktop_browser_(open|read|screenshot|action|close)$/.test(name),
+      /^mcp__krowdit__desktop_browser_(open|read|screenshot|action|close|files|upload)$/.test(name),
     );
     const tools = [
       'task',

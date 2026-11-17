@@ -42,3 +42,27 @@ test('desktop attestation binds a trusted turn and exact arguments to the config
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('desktop upload attestation binds the selected filename and control to the running turn', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'nod-upload-test-'));
+  const keyPath = join(dir, 'key');
+  await writeFile(keyPath, Buffer.alloc(32, 7).toString('hex'), { mode: 0o600 });
+  try {
+    const result = await desktopBrowserCall(
+      { endpoint: 'https://mcp.example.test', keyPath },
+      {
+        service: 'krowdit',
+        endpoint: 'https://mcp.example.test',
+        tool: 'desktop_browser_upload',
+        input: { name: 'example.txt', selector: '#file' },
+        turnId: 'turn-1',
+      },
+    );
+    const auth = result.nod_auth as { payload: string };
+    const claim = JSON.parse(Buffer.from(auth.payload, 'base64url').toString());
+    assert.deepEqual(claim.args, { name: 'example.txt', selector: '#file' });
+    assert.equal(claim.turnId, 'turn-1');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
