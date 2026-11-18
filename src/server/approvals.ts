@@ -296,7 +296,7 @@ export async function createApprovals(
       properties: {
         status,
         action_kind:
-          action === 'NOD_browser'
+          action === 'NOD_browser' || action === 'NOD_desktop_publish'
             ? 'browser'
             : action === 'NOD_vault_allow'
               ? 'sign_in'

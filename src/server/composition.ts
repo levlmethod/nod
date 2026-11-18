@@ -2888,7 +2888,7 @@ async function initializeApplication(
             const permit = { effect, ticket };
             if (effect === 'publish') {
               await options.admit?.(true);
-              return approvals.request(
+              return await approvals.request(
                 turn,
                 'NOD_desktop_publish',
                 { ...args, permit },
