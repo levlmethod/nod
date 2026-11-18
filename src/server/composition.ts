@@ -2896,6 +2896,12 @@ async function initializeApplication(
                 await trust.check(turn, 'KROWDIT_DESKTOP_UPLOAD', uploadIntent, options.signal),
               )
             : await trust.check(turn, action, resolved ?? args, options.signal);
+        if (verdict.confirm && discovered.isTaboolaDesktopControl(action, args, turn)) {
+          discovered.holdBlockedInspection(turn, args);
+          throw new Error(
+            'The Taboola desktop control did not run. Use the configured report or settings address directly for inspection. If it does not provide the needed view, report the blocker without requesting click approval.',
+          );
+        }
         if (inspection && verdict.confirm) {
           discovered.holdBlockedInspection(turn, args);
           throw new Error(

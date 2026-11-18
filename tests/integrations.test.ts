@@ -8578,6 +8578,31 @@ test(
 
     const blockedTurn = { threadId: randomUUID(), turnId: randomUUID() };
     await discovered.execute('CONNECTED_MCP_CALL', openSettings, blockedTurn);
+    const clearFilters = {
+      connectionId,
+      pathId,
+      tool: 'desktop_browser_action',
+      input: { action: 'click', text: 'Clear all' },
+    };
+    assert.equal(
+      discovered.isTaboolaDesktopControl('CONNECTED_MCP_CALL', clearFilters, blockedTurn),
+      true,
+    );
+    assert.equal(
+      discovered.isTaboolaDesktopControl(
+        'CONNECTED_MCP_CALL',
+        { ...clearFilters, pathId: randomUUID() },
+        blockedTurn,
+      ),
+      false,
+    );
+    assert.equal(
+      discovered.isTaboolaDesktopControl('CONNECTED_MCP_CALL', clearFilters, {
+        ...blockedTurn,
+        turnId: randomUUID(),
+      }),
+      false,
+    );
     const beforeHandoff = received.length;
     discovered.holdBlockedInspection(blockedTurn, openSettings);
     await discovered.finishDesktopTurn(blockedTurn);

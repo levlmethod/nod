@@ -101,6 +101,8 @@ The operator must connect the Krowdit MCP, assign its account to each client, ad
 
 For RKMD Taboola inspection, the operator can set `NOD_TABOOLA_INSPECTION_URLS` to a space-separated list of exact report and campaign settings addresses verified in Chrome. On an owner-started task, Nod treats opening one of these addresses through Krowdit Desktop as navigation for inspection. RKMD cards receive the configured addresses in their context, so ask the analyst to inspect the report or settings. The address does not authorize clicks or saving settings.
 
+An unverified control in a Taboola task tab stops without asking for generic click approval. Nod keeps the tab available until the bridge's idle timeout and tells the analyst to try a configured report or settings address directly or report the blocker.
+
 To prepare a paused RKMD campaign from Nod, connect the Taboola API account in Board and assign its account ID to RKMD's client configuration. An owner-started Paid Media Analyst card can then use the paused-campaign tool to set a lifetime budget, enable the A/B Testing setting and assign three existing Creative Library ads. The tool creates the campaign with delivery disabled and verifies the paused status before assigning ads. It reports partial or uncertain saves without retrying them. Ask the analyst to present the prepared campaign, ads, budget and schedule for review before enabling delivery in Taboola.
 
 ## Required skills

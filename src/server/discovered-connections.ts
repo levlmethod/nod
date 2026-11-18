@@ -282,6 +282,7 @@ export async function createDiscoveredConnections(
       connectionId: string;
       pathId: string;
       leaseTurnId: string;
+      websiteOrigin?: string;
       attached?: { file: string; website: string };
       inspectionBlocked?: boolean;
     }
@@ -1472,6 +1473,8 @@ export async function createDiscoveredConnections(
                   connectionId: row.id,
                   pathId: call.path.id,
                   leaseTurnId: turn.turnId,
+                  websiteOrigin:
+                    typeof input.url === 'string' ? URL.parse(input.url)?.origin : undefined,
                 });
             }
             result = await via(call.path).transport.callTool(
@@ -1697,6 +1700,16 @@ export async function createDiscoveredConnections(
     },
     execute,
     rkmdDesktopInspection,
+    isTaboolaDesktopControl: (action: string, args: Record<string, unknown>, turn: TurnRef) => {
+      const lease = desktopTurns.get(turn.turnId);
+      return (
+        action === 'CONNECTED_MCP_CALL' &&
+        args.tool === 'desktop_browser_action' &&
+        lease?.websiteOrigin === 'https://ads.realizeperformance.com' &&
+        lease.connectionId === args.connectionId &&
+        lease.pathId === args.pathId
+      );
+    },
     holdBlockedInspection: (turn: TurnRef, args: Record<string, unknown>) => {
       const lease = desktopTurns.get(turn.turnId);
       if (lease && lease.connectionId === args.connectionId && lease.pathId === args.pathId)
