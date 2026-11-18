@@ -103,6 +103,8 @@ For RKMD Taboola inspection, the operator can set `NOD_TABOOLA_INSPECTION_URLS` 
 
 An unverified control in a Taboola task tab stops without asking for generic click approval. Nod keeps the tab available until the bridge's idle timeout and tells the analyst to try a configured report or settings address directly or report the blocker.
 
+With Chrome extension version 2.2.0 and the updated Krowdit bridge, set `NOD_DESKTOP_REVIEWED_ACTIONS=1` to use the same reviewed-control workflow for all teams and websites. Nod checks the current page before using the control. Supported navigation and private draft actions can proceed without an approval. A verified publication needs approval for that exact page, control, and contents. If the page changes before execution, Nod inspects it again instead of reusing its old approval. Unclear controls leave the tab available and report the blocker. For example, a generic campaign save is held when the form cannot show that delivery is paused.
+
 To prepare a paused RKMD campaign from Nod, connect the Taboola API account in Board and assign its account ID to RKMD's client configuration. An owner-started Paid Media Analyst card can then use the paused-campaign tool to set a lifetime budget, enable the A/B Testing setting and assign three existing Creative Library ads. The tool creates the campaign with delivery disabled and verifies the paused status before assigning ads. It reports partial or uncertain saves without retrying them. Ask the analyst to present the prepared campaign, ads, budget and schedule for review before enabling delivery in Taboola.
 
 ## Required skills

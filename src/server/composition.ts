@@ -1,4 +1,8 @@
-import { requireUploadOwnerMessage } from './desktop-bridge.ts';
+import {
+  desktopActionPermit,
+  readDesktopActionReview,
+  requireUploadOwnerMessage,
+} from './desktop-bridge.ts';
 import { transaction } from './transaction.ts';
 import { mkdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -1543,6 +1547,25 @@ async function initializeApplication(
       const turnLock = provenance.signal
         ? { turnId: provenance.turnId, signal: provenance.signal }
         : provenance.turnId;
+      if (action === 'NOD_desktop_publish') {
+        const permit = desktopActionPermit.parse(args.permit);
+        if (
+          permit.effect !== 'publish' ||
+          !(await discovered.isTrustedDesktopAction('CONNECTED_MCP_CALL', args))
+        )
+          throw Object.assign(
+            new Error('The browser publish approval no longer matches its connection.'),
+            { notRun: true },
+          );
+        return discovered.execute(
+          'CONNECTED_MCP_CALL',
+          args,
+          provenance,
+          provenance.signal,
+          undefined,
+          permit,
+        );
+      }
       const scheduleWrite = [
         'NOD_schedule_pause',
         'NOD_schedule_cancel',
@@ -1755,6 +1778,11 @@ async function initializeApplication(
       return result;
     },
     async (action, args, expectedRevision, client) => {
+      if (action === 'NOD_desktop_publish') {
+        if (desktopActionPermit.parse(args.permit).effect !== 'publish')
+          throw new Error('This browser action is not an approved publication.');
+        return discovered.validate('CONNECTED_MCP_CALL', args, client);
+      }
       if (['NOD_browser', 'NOD_vault_allow'].includes(action)) return;
       if (action === 'NOD_limits_update') limitsInput.parse(args);
       else if (action.startsWith('NOD_')) {
@@ -2843,6 +2871,58 @@ async function initializeApplication(
           });
         }
         const readWork = origin?.source === 'user' ? 'read' : 'background';
+        if (
+          process.env.NOD_DESKTOP_REVIEWED_ACTIONS === '1' &&
+          (await discovered.isTrustedDesktopAction(action, args))
+        ) {
+          try {
+            await options.admit?.(false);
+            const inspection = readDesktopActionReview(
+              await discovered.execute(action, args, turn, options.signal, undefined, 'inspect'),
+            );
+            const { effect, ticket, ...observed } = inspection;
+            if (effect === 'unknown' || (effect === 'publish' && !inspection.details.length))
+              throw new Error(
+                'The browser action did not run. The control or what would go live could not be verified. Inspect the page or report the blocker; do not ask for approval of a generic click.',
+              );
+            const permit = { effect, ticket };
+            if (effect === 'publish') {
+              await options.admit?.(true);
+              return approvals.request(
+                turn,
+                'NOD_desktop_publish',
+                { ...args, permit },
+                {
+                  signal: options.signal,
+                  details: observed,
+                },
+              );
+            }
+            const verdict = await trust.check(
+              turn,
+              'KROWDIT_DESKTOP_PREPARE',
+              observed,
+              options.signal,
+            );
+            if (verdict.confirm)
+              throw new Error(
+                'The browser action did not run under the current owner rules. Report the blocker without asking to approve a click.',
+              );
+            const result = await discovered.execute(
+              action,
+              args,
+              turn,
+              options.signal,
+              undefined,
+              permit,
+            );
+            await ledger.action(turn.turnId, action, verdict.basis);
+            return result;
+          } catch (cause) {
+            if (!options.signal?.aborted) discovered.holdBlockedInspection(turn, args);
+            throw cause;
+          }
+        }
         if (action === 'SEARCH_TOOLS') {
           await options.admit?.(false);
           const result = await integrations.execute(

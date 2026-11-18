@@ -30,6 +30,7 @@ export function actionTitle(action: string) {
 
 const nodActions: Array<[string, string]> = [
   ['NOD_browser', 'Continue in the browser'],
+  ['NOD_desktop_publish', 'Publish in the desktop browser'],
   ['NOD_vault_allow', 'Use a saved sign-in'],
   ['NOD_limits_update', 'Change spending limits'],
   ['NOD_model_select', 'Change the model'],

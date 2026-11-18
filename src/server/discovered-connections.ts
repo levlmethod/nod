@@ -18,7 +18,11 @@ import { transaction } from './transaction.ts';
 import type { createAppGrantVault } from './vault-app-grants.ts';
 import type { TurnRef } from './thread.ts';
 import { isIntegrationFile } from './integration-files.ts';
-import { compactTaboolaSettings, desktopBrowserCall } from './desktop-bridge.ts';
+import {
+  compactTaboolaSettings,
+  desktopBrowserCall,
+  type DesktopReviewDispatch,
+} from './desktop-bridge.ts';
 import type { AnalyticsEvent, CaptureAnalytics } from './analytics.ts';
 import {
   captureConnection,
@@ -1382,6 +1386,7 @@ export async function createDiscoveredConnections(
     turn?: TurnRef,
     signal?: AbortSignal,
     expectedBinding?: string,
+    desktopReview?: DesktopReviewDispatch,
   ) {
     const { row, call } = await selected(action, args);
     const { path } = call;
@@ -1446,7 +1451,7 @@ export async function createDiscoveredConnections(
               if (!lease && call.tool !== 'desktop_browser_open' && (await hasApprovals())) {
                 const approval = (
                   await pool.query(
-                    `SELECT turn_id FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status='executing' AND action='CONNECTED_MCP_CALL' AND args=$4::jsonb LIMIT 1`,
+                    `SELECT turn_id FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status='executing' AND action IN ('CONNECTED_MCP_CALL','NOD_desktop_publish') AND args=$4::jsonb LIMIT 1`,
                     [owner, turn.threadId, turn.turnId, JSON.stringify(args)],
                   )
                 ).rows[0];
@@ -1467,6 +1472,7 @@ export async function createDiscoveredConnections(
                 tool: call.tool,
                 input,
                 turnId: lease?.leaseTurnId ?? turn.turnId,
+                review: desktopReview,
               });
               if (call.tool === 'desktop_browser_open')
                 desktopTurns.set(turn.turnId, {
@@ -1699,6 +1705,21 @@ export async function createDiscoveredConnections(
       await selected(action, args, client);
     },
     execute,
+    isTrustedDesktopAction: async (action: string, args: Record<string, unknown>) => {
+      if (
+        action !== 'CONNECTED_MCP_CALL' ||
+        args.tool !== 'desktop_browser_action' ||
+        !options.desktopBrowser
+      )
+        return false;
+      const { row, call } = await selected(action, args);
+      return (
+        row.service === 'krowdit' &&
+        call.kind === 'mcp' &&
+        call.path.endpoint === options.desktopBrowser.endpoint &&
+        call.input.action !== 'submit_upload'
+      );
+    },
     rkmdDesktopInspection,
     isTaboolaDesktopControl: (action: string, args: Record<string, unknown>, turn: TurnRef) => {
       const lease = desktopTurns.get(turn.turnId);
@@ -1758,7 +1779,7 @@ export async function createDiscoveredConnections(
       let target = desktopTurns.get(turn.turnId);
       if (!target && (await hasApprovals())) {
         const result = await pool.query(
-          `SELECT turn_id,args FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status IN ('declined','expired','uncertain') AND action='CONNECTED_MCP_CALL' LIMIT 1`,
+          `SELECT turn_id,args FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND execution_turn_id=$3 AND status IN ('declined','expired','uncertain') AND action IN ('CONNECTED_MCP_CALL','NOD_desktop_publish') LIMIT 1`,
           [owner, turn.threadId, turn.turnId],
         );
         const approval = result.rows[0];
@@ -1782,7 +1803,7 @@ export async function createDiscoveredConnections(
       }
       if (await hasApprovals()) {
         const pending = await pool.query(
-          `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action='CONNECTED_MCP_CALL' AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND left(args->>'tool', 16)='desktop_browser_' LIMIT 1`,
+          `SELECT 1 FROM approvals WHERE owner_id=$1 AND thread_id=$2 AND turn_id=$3 AND status='pending' AND action IN ('CONNECTED_MCP_CALL','NOD_desktop_publish') AND args->>'connectionId'=$4 AND args->>'pathId'=$5 AND left(args->>'tool', 16)='desktop_browser_' LIMIT 1`,
           [owner, turn.threadId, turn.turnId, target.connectionId, target.pathId],
         );
         if (pending.rowCount) return;

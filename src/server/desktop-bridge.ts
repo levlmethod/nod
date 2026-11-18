@@ -33,6 +33,37 @@ const operations = {
 };
 
 const desktopPage = z.object({ url: z.url(), title: z.string(), text: z.string() });
+export const desktopActionReview = z.object({
+  effect: z.enum(['prepare', 'publish', 'unknown']),
+  ticket: z.uuid(),
+  control: z.string().max(180),
+  website: z.url({ protocol: /^https$/ }),
+  page: z.string().max(2048),
+  title: z.string().max(180),
+  details: z.array(z.tuple([z.string().max(100), z.string().max(1000), z.boolean()])).max(15),
+});
+export const desktopActionPermit = desktopActionReview.pick({ ticket: true }).extend({
+  effect: z.enum(['prepare', 'publish']),
+});
+export type DesktopReviewDispatch = 'inspect' | z.infer<typeof desktopActionPermit>;
+
+export function readDesktopActionReview(result: unknown) {
+  const envelope = z
+    .object({
+      content: z.tuple([z.object({ type: z.literal('text'), text: z.string() })]),
+      isError: z.literal(false).optional(),
+    })
+    .safeParse(result);
+  if (!envelope.success)
+    throw new Error('The desktop browser could not verify this control. Read the page again.');
+  try {
+    return desktopActionReview.parse(JSON.parse(envelope.data.content[0].text));
+  } catch {
+    throw new Error(
+      'The desktop browser could not verify this control. Read the page again and report the blocker if it persists.',
+    );
+  }
+}
 
 export function compactTaboolaSettings(result: unknown, configuredUrls: string[]) {
   const envelope = z
@@ -95,6 +126,7 @@ export async function desktopBrowserCall(
     tool: string;
     input: Record<string, unknown>;
     turnId: string;
+    review?: DesktopReviewDispatch;
   },
 ) {
   if (call.service !== 'krowdit' || call.endpoint !== config.endpoint)
@@ -105,6 +137,8 @@ export async function desktopBrowserCall(
     throw new Error('Invalid desktop browser operation.');
   const parsed = operations[operation].safeParse(call.input);
   if (!parsed.success) throw new Error('Invalid desktop browser arguments.');
+  if (call.review && (operation !== 'action' || call.input.action === 'submit_upload'))
+    throw new Error('Invalid desktop review operation.');
   const file = await open(config.keyPath, constants.O_RDONLY | constants.O_NOFOLLOW);
   let key: Buffer;
   try {
@@ -129,6 +163,9 @@ export async function desktopBrowserCall(
       nonce: randomBytes(24).toString('base64url'),
       operation,
       args: parsed.data,
+      ...(call.review
+        ? { review: call.review === 'inspect' ? 'inspect' : desktopActionPermit.parse(call.review) }
+        : {}),
     }),
   ).toString('base64url');
   return {

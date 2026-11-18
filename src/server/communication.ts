@@ -335,6 +335,14 @@ export function createCommunication(options: {
         args.input = input;
       }
     }
+    if (proposal.action === 'NOD_desktop_publish') {
+      delete args.permit;
+      delete args.input;
+      delete args.tool;
+      args.operation = details.control;
+      args.website = details.website;
+      args.page = details.page;
+    }
     if (proposal.action === 'NOD_browser') {
       delete args.target;
       if (args.command && typeof args.command === 'object' && !Array.isArray(args.command)) {
