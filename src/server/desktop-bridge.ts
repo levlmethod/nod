@@ -45,7 +45,7 @@ export const desktopActionReview = z.object({
 export const desktopActionPermit = desktopActionReview.pick({ ticket: true }).extend({
   effect: z.enum(['prepare', 'publish']),
 });
-export type DesktopReviewDispatch = 'inspect' | z.infer<typeof desktopActionPermit>;
+export type DesktopReviewDispatch = 'inspect' | 'direct' | z.infer<typeof desktopActionPermit>;
 
 export function readDesktopActionReview(result: unknown) {
   const envelope = z
@@ -164,7 +164,12 @@ export async function desktopBrowserCall(
       operation,
       args: parsed.data,
       ...(call.review
-        ? { review: call.review === 'inspect' ? 'inspect' : desktopActionPermit.parse(call.review) }
+        ? {
+            review:
+              typeof call.review === 'string'
+                ? call.review
+                : desktopActionPermit.parse(call.review),
+          }
         : {}),
     }),
   ).toString('base64url');

@@ -1494,7 +1494,8 @@ export async function createDiscoveredConnections(
               row.service === 'krowdit' &&
               call.path.endpoint === options.desktopBrowser?.endpoint &&
               (call.tool === 'desktop_browser_open' || call.tool === 'desktop_browser_read') &&
-              options.desktopBrowser.taboolaInspectionUrls
+              options.desktopBrowser.taboolaInspectionUrls &&
+              process.env.NOD_DESKTOP_FULL_CONTROL !== '1'
             )
               result = compactTaboolaSettings(result, options.desktopBrowser.taboolaInspectionUrls);
             if (
@@ -1705,19 +1706,23 @@ export async function createDiscoveredConnections(
       await selected(action, args, client);
     },
     execute,
-    isTrustedDesktopAction: async (action: string, args: Record<string, unknown>) => {
-      if (
-        action !== 'CONNECTED_MCP_CALL' ||
-        args.tool !== 'desktop_browser_action' ||
-        !options.desktopBrowser
-      )
-        return false;
+    isTrustedDesktopAction: async (
+      action: string,
+      args: Record<string, unknown>,
+      fullControl = false,
+    ) => {
+      const supported = fullControl
+        ? /^desktop_browser_(open|read|screenshot|close|files|upload|action)$/.test(
+            String(args.tool),
+          )
+        : args.tool === 'desktop_browser_action';
+      if (action !== 'CONNECTED_MCP_CALL' || !supported || !options.desktopBrowser) return false;
       const { row, call } = await selected(action, args);
       return (
         row.service === 'krowdit' &&
         call.kind === 'mcp' &&
         call.path.endpoint === options.desktopBrowser.endpoint &&
-        call.input.action !== 'submit_upload'
+        (fullControl || call.input.action !== 'submit_upload')
       );
     },
     rkmdDesktopInspection,

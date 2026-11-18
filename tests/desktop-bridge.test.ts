@@ -61,6 +61,11 @@ test('desktop attestation binds a trusted turn and exact arguments to the config
       'inspect',
     );
     assert.equal(Object.hasOwn(review, 'review'), false);
+    const direct = await desktopBrowserCall(config, { ...action, review: 'direct' });
+    const directClaim = JSON.parse(Buffer.from(direct.nod_auth.payload, 'base64url').toString());
+    assert.equal(directClaim.review, 'direct');
+    assert.deepEqual(directClaim.args, action.input);
+    assert.equal(Object.hasOwn(direct, 'review'), false);
     await assert.rejects(
       desktopBrowserCall(config, {
         ...action,

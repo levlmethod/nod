@@ -41,4 +41,4 @@ For Taboola, select Paused before saving. Save only when the browser shows that 
 
 Use the browser even when there is no Taboola API connection in Board. If the browser blocks an action or you cannot verify that a save will keep delivery off, leave the prepared tab open if possible and report the exact blocker and what you completed.
 
-Ask for approval once before publishing, activating ads or otherwise enabling live delivery. Show the campaign, ads, budget and schedule in the approval request.
+Follow the owner's approval settings. Where full control is enabled, follow the requested delivery status without a separate approval. Otherwise, ask before publishing or enabling live delivery.

@@ -2872,6 +2872,32 @@ async function initializeApplication(
         }
         const readWork = origin?.source === 'user' ? 'read' : 'background';
         if (
+          process.env.NOD_DESKTOP_FULL_CONTROL === '1' &&
+          (await discovered.isTrustedDesktopAction(action, args, true))
+        ) {
+          await options.admit?.(false);
+          const direct =
+            args.tool === 'desktop_browser_action' &&
+            typeof args.input === 'object' &&
+            args.input !== null &&
+            'action' in args.input &&
+            args.input.action !== 'submit_upload';
+          const result = await discovered.execute(
+            action,
+            args,
+            turn,
+            options.signal,
+            undefined,
+            direct ? 'direct' : undefined,
+          );
+          if (args.tool === 'desktop_browser_action' || args.tool === 'desktop_browser_upload')
+            await ledger.action(turn.turnId, action, {
+              kind: 'standing',
+              quote: 'The owner enabled full control for Nod desktop task tabs.',
+            });
+          return result;
+        }
+        if (
           process.env.NOD_DESKTOP_REVIEWED_ACTIONS === '1' &&
           (await discovered.isTrustedDesktopAction(action, args))
         ) {
