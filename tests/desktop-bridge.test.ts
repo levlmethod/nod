@@ -4,7 +4,11 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { desktopBrowserCall, compactTaboolaSettings } from '../src/server/desktop-bridge.ts';
+import {
+  desktopBrowserCall,
+  compactTaboolaSettings,
+  readDesktopActionReview,
+} from '../src/server/desktop-bridge.ts';
 
 test('Taboola inspection keeps settings evidence inline without recycling the report controls', () => {
   const url = 'https://ads.realizeperformance.com/campaigns/campaign/edit/fixture/42?accountId=123';
@@ -46,6 +50,28 @@ test('desktop attestation binds a trusted turn and exact arguments to the config
     assert.equal(claim.turnId, 'turn-1');
     assert.equal(claim.operation, 'open');
     assert.deepEqual(claim.args, call.input);
+    const action = {
+      ...call,
+      tool: 'desktop_browser_action',
+      input: { action: 'click', selector: '#publish' },
+    };
+    const review = await desktopBrowserCall(config, { ...action, review: 'inspect' });
+    assert.equal(
+      JSON.parse(Buffer.from(review.nod_auth.payload, 'base64url').toString()).review,
+      'inspect',
+    );
+    assert.equal(Object.hasOwn(review, 'review'), false);
+    await assert.rejects(
+      desktopBrowserCall(config, {
+        ...action,
+        input: { ...action.input, review: 'inspect' },
+      }),
+      /arguments/i,
+    );
+    await assert.rejects(
+      desktopBrowserCall(config, { ...call, review: 'inspect' }),
+      /review operation/i,
+    );
     await assert.rejects(
       desktopBrowserCall(config, { ...call, endpoint: 'https://evil.example/mcp' }),
       /connection/i,
@@ -60,6 +86,15 @@ test('desktop attestation binds a trusted turn and exact arguments to the config
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('desktop review rejects an old extension response without a verified action', () => {
+  const result = {
+    content: [
+      { type: 'text', text: JSON.stringify({ url: 'https://example.com/', performed: 'click' }) },
+    ],
+  };
+  assert.throws(() => readDesktopActionReview(result), /could not verify this control/i);
 });
 
 test('desktop upload attestation binds the selected filename and control to the running turn', async () => {
