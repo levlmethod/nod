@@ -5,7 +5,7 @@ sidebar:
   order: 10
 ---
 
-New mail to the agency's inboxes reaches the Inbox agent. For each new email thread it decides which client the mail is about and whether it needs work. Mail that needs work opens a card for the right team's agent. Routine mail opens nothing. The Inbox agent never replies: it has no tools at all, so any reply is drafted on the card and waits for the owner's yes.
+New mail to the agency's inboxes reaches the Inbox agent. For each new email thread it decides which client the mail is about and whether it needs work. Mail that needs work opens a card for the right team's agent. Routine mail opens nothing. The Inbox agent never replies: it has no tools. The card agent can send a routine reply under the owner's standing rules and asks before refunds, legal matters or unusual promises.
 
 ```mermaid
 flowchart LR
@@ -64,7 +64,7 @@ For each new thread, the Inbox agent gets the latest email (sender, subject, tex
 
 ## The card
 
-The card belongs to the chosen agent and client and runs behind that client's wall like any other card. Its first turn holds the decision's reason, the done-when line and the email as untrusted data. It runs as background work Nod started on its own, so the trust check allows reads and asks the owner before anything else, including any reply to the sender, unless the owner's notification rule or standing rules allow that action.
+The card belongs to the chosen agent and client and runs behind that client's wall like any other card. Its first turn holds the decision's reason, the done-when line and the email as untrusted data. It runs as background work Nod started on its own. Its actions pass the trust check and the owner's standing rules, including the rules for routine replies and exceptions.
 
 Each thread opens at most one card, ever: the card is keyed by the inbox and thread, and later messages in the same thread open nothing new. A thread the Inbox agent called routine is triaged again only when a new message arrives in it. Every decision is saved in the `inbox_triage` table with its reason, and each failed read or decision is logged as `inbox_triage_failed` with the inbox and the reason.
 

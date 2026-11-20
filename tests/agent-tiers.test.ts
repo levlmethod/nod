@@ -6,7 +6,7 @@ const tier = (action: string, args: Record<string, unknown> = {}) => actionTier(
 
 test('internal Slack messages do not trigger the automatic send approval', () => {
   assert.equal(tier('SLACK_SEND_MESSAGE', { channel: 'C123' }), 1);
-  assert.equal(tier('GMAIL_SEND_EMAIL', { to: 'client@example.test' }), 2);
+  assert.equal(tier('GMAIL_SEND_EMAIL', { to: 'client@example.test' }), undefined);
   assert.equal(tier('SLACK_DELETE_MESSAGE', { channel: 'C123' }), 2);
 });
 
@@ -28,8 +28,6 @@ test('actions that only reduce spend are Tier 1', () => {
 
 test('raising spend, publishing, sending to people and deleting are Tier 2', () => {
   for (const [action, args] of [
-    ['GMAIL_SEND_EMAIL', { to: 'client@example.test' }],
-    ['mcp__krowdit__support_mail_gmail_reply', { thread: 't1' }],
     ['GMAIL_FORWARD_MESSAGE', { to: 'someone@example.test' }],
     ['WORDPRESS_PUBLISH_POST', { id: 3 }],
     ['INSTAGRAM_CREATE_POST', { caption: 'Synthetic launch' }],
@@ -233,6 +231,24 @@ test(
       assert.deepEqual(await queue.list(), []);
     });
 
+    await t.test(
+      'routine planning and email reach the trust check with the standing rules',
+      async () => {
+        const { work } = await card('Prepare the work plan');
+        for (const [action, args] of [
+          ['CONNECTED_MCP_CALL', { tool: 'leantime_project_api', input: { method: 'addTicket' } }],
+          [
+            'GMAIL_SEND_EMAIL',
+            { to: 'client@example.test', body: 'Here are the requested details.' },
+          ],
+        ] as const) {
+          const verdict = await trust.check(work, action, args);
+          assert.equal(verdict.confirm, false, action);
+          assert.match(String(reviewed.at(-1)?.userRules), /routine.*email/i);
+        }
+      },
+    );
+
     await t.test('Tier 2 asks the owner even when the trust check would run it', async () => {
       reviewed.length = 0;
       ran.length = 0;
@@ -249,11 +265,13 @@ test(
         },
         null,
       );
-      const verdict = await trust.check(work, 'GMAIL_SEND_EMAIL', { to: 'client@example.test' });
+      const verdict = await trust.check(work, 'GMAIL_FORWARD_MESSAGE', {
+        to: 'client@example.test',
+      });
       assert.equal(verdict.confirm, true);
       assert.equal(verdict.confirm && verdict.reason, 'rule');
       assert.equal(reviewed.length, 0);
-      const result = await approvals.request(work, 'GMAIL_SEND_EMAIL', {
+      const result = await approvals.request(work, 'GMAIL_FORWARD_MESSAGE', {
         to: 'client@example.test',
       });
       assert.ok(result && typeof result === 'object' && appConfirmation in result);
@@ -261,7 +279,7 @@ test(
       const [item] = await queue.list();
       assert.equal(item?.client, 'formulaic');
       assert.equal(item?.agentTitle, 'Paid Media Analyst');
-      assert.equal(item?.action, 'GMAIL_SEND_EMAIL');
+      assert.equal(item?.action, 'GMAIL_FORWARD_MESSAGE');
       assert.deepEqual(item?.args, { to: 'client@example.test' });
       assert.equal(item?.why, 'The client asked for the numbers.');
       assert.equal(item?.ifWaiting, 'They get them tomorrow.');
@@ -269,7 +287,7 @@ test(
       assert.deepEqual(await queue.held([item!.messageId]), [item!.messageId]);
       const text = (await db.pool.query('SELECT text FROM messages WHERE id=$1', [item!.messageId]))
         .rows[0].text as string;
-      assert.equal(text, 'Can I run GMAIL_SEND_EMAIL?');
+      assert.equal(text, 'Can I run GMAIL_FORWARD_MESSAGE?');
     });
 
     await t.test('an urgent Tier 2 item is queued but not held back from notifying', async () => {
@@ -486,7 +504,7 @@ test(
           queued.map((item) => item.approvalId),
         );
         assert.equal(selected.decisions[0]?.urgent, 'The dispute window closes tonight.');
-        assert.equal(selected.decisions[1]?.question, 'Can I run GMAIL_SEND_EMAIL?');
+        assert.equal(selected.decisions[1]?.question, 'Can I run GMAIL_FORWARD_MESSAGE?');
         assert.deepEqual(
           selected.finished.map(({ id, conclusion }) => ({ id, conclusion })),
           [{ id: done.task.id, conclusion: 'ROAS held at 2.4.' }],
@@ -542,7 +560,7 @@ test(
         const sent = posts.slice(-4);
         assert.equal(sent.length, 4);
         assert.match(sent[0]!.text, /2 decisions need you/);
-        assert.match(sent[2]!.text, /Can I run GMAIL_SEND_EMAIL\?/);
+        assert.match(sent[2]!.text, /Can I run GMAIL_FORWARD_MESSAGE\?/);
         const provider = `provider-${posts.indexOf(sent[2]!) + 1}`;
 
         await say('approve', 'yes', provider);

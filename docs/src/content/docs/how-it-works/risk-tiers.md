@@ -5,22 +5,11 @@ sidebar:
   order: 10
 ---
 
-Agents working on cards act alone on low-risk work and wait for the owner on anything that matters. That split is the **tier**. Upstream's [trust check](/trust/approvals/) still decides every action; the fork only feeds it rules and adds one hard stop. Agents and cards are described in [Agents and teams](/how-it-works/agents-and-teams/), and clients in [Clients and walls](/how-it-works/clients-and-walls/).
+Card agents can complete routine work independently under the owner's standing rules. This includes internal Slack, tasks, documents, spreadsheets, email organization and routine customer or client replies. They verify facts and ask before refunds, legal matters or unusual promises. Payments, transfers, purchases, permanent deletion, account access changes and public publishing still require approval. Campaign actions must stay within an approved budget; actions whose effect on spend cannot be verified still ask.
 
-## The two tiers
+## How the rules reach the trust check
 
-| Tier   | What it covers                                                                                                                                                               | What happens                            |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Tier 1 | Reads and research, drafts that aren't sent, new cards, and actions that only reduce spend, such as pausing an ad, ad set or campaign                                        | Runs without asking                     |
-| Tier 2 | Anything that raises spend or might (a budget or bid change, launching, resuming or turning on ads, paying), publishing or posting, sending to anyone, deleting or archiving | Waits for the owner's yes, in the queue |
-
-A budget change is always Tier 2, even when it lowers the budget, because the action alone doesn't show which way the spend moves. To cut spend without asking, an agent pauses instead. The connected app action `SLACK_SEND_MESSAGE` is Tier 1 for internal communication; Nod's trust check still evaluates it. Other Slack actions keep their usual rules.
-
-## How a tier reaches the trust check
-
-Every turn of a card's session gets **tier rules** for its agent and client, written like owner rules and added to the owner's own [rules](/trust/approvals/#your-rules) for that check only. They name the agent, the client and the client's connected accounts. The go-ahead rule lets the checker run Tier 1 work on those accounts, and the ask-first rule makes it ask about Tier 2 work. Nothing is saved to the owner's rules, and work outside cards sees no tier rules.
-
-On top of the rules, a **tier policy** in code reads the action's name and arguments. When it recognises Tier 2 work (for example a send, a reply, a publish, a delete, a refund, a budget or bid amount, or a status that turns ads on), the action asks the owner without a model check, so no model answer can run it. When the policy can't place an action, such as a browser step, the trust check decides it with the tier rules. The policy can only add a question; it never lets an action skip the check.
+Every card turn receives rules for its agent and client in addition to the owner's own rules. Routine email replies still pass the trust check, which considers the actual action and text; they are not automatically approved by the tier classifier. The model can make mistakes, so the distinction between routine replies and unusual promises is not a deterministic guarantee. The code policy continues to require approval for recognized money-moving, deletion, publication and potentially spend-increasing actions. Other actions, including connected MCP calls, are reviewed by the trust check.
 
 ## The queue
 

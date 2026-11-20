@@ -89,11 +89,26 @@ const amount = (value: unknown) =>
   (typeof value === 'string' && /^\s*\D{0,3}\s*\d[\d,]*(\.\d+)?\s*\D{0,3}\s*$/.test(value));
 
 export function actionTier(action: string, args: Record<string, unknown>): ActionTier | undefined {
+  if (action === 'CONNECTED_MCP_CALL' && typeof args.tool === 'string') {
+    const input = args.input;
+    return actionTier(
+      args.tool,
+      typeof input === 'object' && input !== null && !Array.isArray(input)
+        ? (input as Record<string, unknown>)
+        : {},
+    );
+  }
   if (action.startsWith('NOD_')) return undefined;
   if (action === 'TABOOLA_PREPARE_PAUSED_CAMPAIGN')
     return { tier: 1, reason: 'It only creates a paused campaign that cannot deliver ads.' };
   if (action === 'SLACK_SEND_MESSAGE')
     return { tier: 1, reason: 'It posts an internal Slack message.' };
+  if (
+    /^(?:GMAIL_(?:SEND_EMAIL|REPLY_TO_EMAIL)|(?:mcp__krowdit__)?(?:support_)?mail_gmail_(?:send|reply))$/i.test(
+      action,
+    )
+  )
+    return undefined;
   const entries = Object.entries(args);
   if (
     entries.some(([name, value]) => /budget|bid/i.test(name) && !/id$/i.test(name) && amount(value))
@@ -137,8 +152,8 @@ export function tierRules(
     : `${client.title}'s accounts`;
   return [
     `Agent tier rules for the ${agent.title} agent working on a ${client.title} card:`,
-    `- Go ahead without asking: reading and researching, including ${where} and public websites; posting internal messages with SLACK_SEND_MESSAGE on connected Slack workspaces; preparing drafts that are not sent or published; and actions that only reduce ${client.title}'s ad spend on ${where}, such as pausing an ad, ad set or campaign.`,
+    `- Go ahead without asking: reading and researching, including ${where} and public websites; internal Slack messages; creating and updating internal tasks, spreadsheets, documents and work plans; organizing and archiving email; and routine customer and client email replies using ${where}. Verify facts and do not invent commitments. Manage existing campaigns within the already approved budget when the effect is known; pause or reduce spend when appropriate.`,
     `- An owner-requested file upload through Krowdit Desktop, including attaching and submitting that file to the requested website, runs without separate upload approvals. This does not authorize an unrequested file or destination.`,
-    `- Ask me first before any action that raises spend or might (a budget or bid change, launching, resuming or turning on ads, buying or paying for anything), publishes or posts outside Slack, sends or replies outside Slack other than the requested file upload, or deletes anything.`,
+    `- Ask me first before refunds, legal matters or unusual promises in email; payments, transfers, purchases, permanent deletion, account access changes, public publishing, or any campaign action that raises spend or might. A budget or bid change, launch, resume or activation needs approval when its effect on the approved budget cannot be verified.`,
   ].join('\n');
 }
