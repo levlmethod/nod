@@ -24,6 +24,7 @@ const outward = new Map([
   ...['send', 'reply', 'forward', 'invite', 'share'].map(
     (word) => [word, 'sends to people outside the agency'] as const,
   ),
+  ...['grant', 'revoke'].map((word) => [word, 'changes account access'] as const),
   ...['publish', 'post', 'tweet', 'unpublish'].map((word) => [word, 'publishes'] as const),
   ...['delete', 'remove', 'trash', 'destroy', 'purge', 'erase'].map(
     (word) => [word, 'deletes'] as const,

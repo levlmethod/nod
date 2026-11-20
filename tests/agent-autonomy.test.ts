@@ -35,6 +35,7 @@ test('high-risk actions inside an MCP call still require approval', () => {
     ['growth_stripe_create_refund', { amount: 100 }],
     ['mail_gmail_delete_message', { id: 'synthetic' }],
     ['growth_meta_update_campaign', { daily_budget: 100 }],
+    ['google_workspace_grant_access', { user: 'synthetic@example.test' }],
   ] as const)
     assert.equal(actionTier('CONNECTED_MCP_CALL', { tool, input })?.tier, 2, tool);
   assert.notEqual(
