@@ -24,6 +24,7 @@ import {
   type TurnRef,
 } from '../thread.ts';
 import { transaction } from '../transaction.ts';
+import { waitingTurnSql } from '../turn-chain.ts';
 import { cardOwners, type AgentRegistry } from './registry.ts';
 
 type StartRequest = {
@@ -299,12 +300,20 @@ export function createCards(options: {
       );
     }
     const parents = (
-      await client.query<{ task_id: string; session_id: string; children: string[] }>(
-        `SELECT p.id AS task_id,p.session_id,array_agg(k.task_id ORDER BY k.task_id) AS children
+      await client.query<{
+        task_id: string;
+        session_id: string;
+        children: string[];
+        remaining: boolean;
+      }>(
+        `SELECT p.id AS task_id,p.session_id,
+           array_agg(k.task_id ORDER BY k.task_id) FILTER (WHERE NOT ${unsettled('kt')}) AS children,
+           bool_or(${unsettled('kt')}) AS remaining
          FROM tasks p JOIN agent_cards k ON k.parent_task_id=p.id AND k.owner_id=p.owner_id
          JOIN tasks kt ON kt.id=k.task_id AND kt.owner_id=k.owner_id
          WHERE p.owner_id=$1 AND p.state='open'
-         GROUP BY p.id,p.session_id HAVING bool_and(NOT ${unsettled('kt')})`,
+           AND NOT EXISTS (SELECT 1 FROM turns w WHERE w.owner_id=p.owner_id AND w.session_id=p.session_id AND (${waitingTurnSql('w')}))
+         GROUP BY p.id,p.session_id HAVING bool_or(NOT ${unsettled('kt')})`,
         [ownerId],
       )
     ).rows;
@@ -314,7 +323,7 @@ export function createCards(options: {
       await resumeTurn(
         turnId,
         `card-children:${parent.task_id}:${createHash('sha256').update(parent.children.join(',')).digest('hex')}`,
-        `Every child card of this card has closed:\n${await closedCards(client, parent.children)}\nUse their results to continue or close this card.`,
+        `${parent.remaining ? 'Some child cards have closed; other child cards are still working.' : 'Every child card of this card has closed:'}\n${await closedCards(client, parent.children)}\nUse these results to continue any work that is ready. Do not repeat completed or uncertain actions; wait only for a real dependency or a decision that requires the owner.`,
         false,
         client,
       );

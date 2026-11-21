@@ -1584,6 +1584,62 @@ Compare the client's ranking keywords with three competitors.
       );
     });
 
+    await t.test(
+      'a parent can continue when one child finishes while another is still working',
+      async () => {
+        const { task: parent } = await routerCard('Coordinate independent Formulaic research.', {
+          client: 'formulaic',
+        });
+        const work = await cardTurn(parent.id);
+        const first = (await tasks.execute(
+          work,
+          start({ title: 'Check source A', agent: 'copywriter', estimateMinutes: 10 }),
+          null,
+        )) as { id: string };
+        const second = (await tasks.execute(
+          work,
+          start({ title: 'Check source B', agent: 'copywriter', estimateMinutes: 10 }),
+          null,
+        )) as { id: string };
+        assert.equal((await firstTurn(first.id)).held, false);
+        assert.equal((await firstTurn(second.id)).held, false);
+        await finishCard(await cardTurn(first.id), first.id, 'Source A checked.');
+        const afterFirst = await resumes(parent.id);
+        assert.equal(afterFirst.length, 1);
+        assert.match(afterFirst[0]!, /Source A checked/);
+        assert.match(afterFirst[0]!, /still (?:running|working|open)/i);
+        assert.equal(
+          (await db.pool.query('SELECT state FROM tasks WHERE id=$1', [second.id])).rows[0].state,
+          'open',
+        );
+        const { task: unrelated } = await routerCard('Complete an unrelated card.');
+        await finishCard(await cardTurn(unrelated.id), unrelated.id, 'Unrelated work done.');
+        assert.equal((await resumes(parent.id)).length, 1);
+        await finishCard(await cardTurn(second.id), second.id, 'Source B checked.');
+        const afterSecond = await resumes(parent.id);
+        assert.equal(afterSecond.length, 2);
+        assert.match(afterSecond[1]!, /Source B checked/);
+      },
+    );
+
+    await t.test('a child result does not bypass a pending owner question', async () => {
+      const { task: parent } = await routerCard('Coordinate work needing an owner decision.', {
+        client: 'formulaic',
+      });
+      const work = await cardTurn(parent.id);
+      const child = (await tasks.execute(
+        work,
+        start({ title: 'Check supporting source', agent: 'copywriter', estimateMinutes: 10 }),
+        null,
+      )) as { id: string };
+      await db.pool.query(
+        "UPDATE turns SET status='waiting',waiting_reason='question' WHERE id=$1",
+        [work.turnId],
+      );
+      await finishCard(await cardTurn(child.id), child.id, 'Source checked.');
+      assert.deepEqual(await resumes(parent.id), []);
+    });
+
     await t.test('a blocked card does not run until its blockers close', async () => {
       const { task: first } = await routerCard('Pull the RKMD Taboola numbers.');
       const unknown = await ask('Write it after an unknown card.');
