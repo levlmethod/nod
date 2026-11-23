@@ -182,7 +182,6 @@ async function readGmail(
               `after:${Math.floor(Math.max(asOf - 30 * 86400000, since ? new Date(since).getTime() : 0) / 1000)} before:${Math.ceil(asOf / 1000) + 1} -in:spam -in:trash`,
             ],
             ['maxResults', 20],
-            ['fields', 'threads/id,nextPageToken'],
             ...(cursor ? [['pageToken', cursor] as [string, string]] : []),
           ]),
         );

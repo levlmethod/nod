@@ -12419,3 +12419,21 @@ test(
     assert.equal((await f.service.activitySources()).length, 0);
   },
 );
+
+test('Gmail background checks accept an empty mailbox search', async () => {
+  const { composioActivity } = await import('../src/providers/composio/activity.ts');
+  const client = {
+    proxyExecute: async (input: Parameters<Composio['tools']['proxyExecute']>[0]) => {
+      assert.equal(input.method, 'GET');
+      return input.parameters?.some((parameter) => parameter.name === 'fields')
+        ? { status: 204, data: '' }
+        : { status: 200, data: { resultSizeEstimate: 0 } };
+    },
+  } as unknown as Pick<Composio['tools'], 'proxyExecute'>;
+  const result = await composioActivity(client).gmail.read(
+    'fixture-account',
+    { since: '2026-11-18T00:00:00.000Z' },
+    new AbortController().signal,
+  );
+  assert.deepEqual(result.records, []);
+});
